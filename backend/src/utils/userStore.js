@@ -2,7 +2,6 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'binayakapi1';
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || 'AIzaSyAHoEEKgaS1v-czfe3GttDK5MHjL966_tI';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
-// In-memory TTL cache for fast lookups and socket presence without touching MongoDB
 const USER_CACHE_TTL_MS = 60 * 1000;
 const userCache = new Map();
 const userCacheTime = new Map();
@@ -244,13 +243,17 @@ export async function upsertUser(uid, data, idToken = null) {
 
   try {
     const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, idToken);
-    await fetch(url, {
+    const res = await fetch(url, {
       method: 'PATCH',
       headers: buildHeaders(idToken),
       body: JSON.stringify({ fields })
     });
-  } catch {
-    // Fallback to in-memory cache when Firestore rules deny access
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(`[userStore] Firestore PATCH failed (${res.status}):`, errText);
+    }
+  } catch (err) {
+    console.error('[userStore] Firestore PATCH error:', err?.message || err);
   }
 
   return merged;

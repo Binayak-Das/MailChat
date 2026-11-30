@@ -1,4 +1,5 @@
 import { cookieStorage } from '../services/storage';
+import { auth } from '../config/firebase';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -152,8 +153,21 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     return () => clearTimeout(timer);
   }, [twoFactorCooldown]);
 
+  const getFreshSessionToken = async () => {
+    if (auth.currentUser) {
+      try {
+        const fbToken = await auth.currentUser.getIdToken(true);
+        cookieStorage.setItem('mailchat_token', fbToken);
+        return fbToken;
+      } catch {
+        // Fallback to stored token
+      }
+    }
+    return cookieStorage.getItem('mailchat_token');
+  };
+
   const handleStart2faSetup = async () => {
-    const token = cookieStorage.getItem('mailchat_token');
+    const token = await getFreshSessionToken();
     if (!token) return;
     setTwoFactorLoading(true);
     try {
@@ -175,7 +189,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast('Please enter the full 6-digit verification code', 'error');
       return;
     }
-    const token = cookieStorage.getItem('mailchat_token');
+    const token = await getFreshSessionToken();
     if (!token) return;
 
     setTwoFactorLoading(true);
@@ -196,7 +210,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
   };
 
   const handleConfirmDisable2fa = async () => {
-    const token = cookieStorage.getItem('mailchat_token');
+    const token = await getFreshSessionToken();
     if (!token) return;
 
     setTwoFactorLoading(true);

@@ -1230,11 +1230,11 @@ export default function MeetRoom({ user }) {
 
   const gridColsClass = useMemo(() => {
     const count = allTiles.length;
-    if (count === 1) return 'grid-cols-1 max-w-4xl mx-auto';
-    if (count === 2) return 'grid-cols-1 md:grid-cols-2';
-    if (count <= 4) return 'grid-cols-2';
-    if (count <= 6) return 'grid-cols-2 lg:grid-cols-3';
-    return 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4';
+    if (count === 1) return 'grid-cols-1 w-full max-w-5xl mx-auto';
+    if (count === 2) return 'grid-cols-1 md:grid-cols-2 w-full';
+    if (count <= 4) return 'grid-cols-2 w-full';
+    if (count <= 6) return 'grid-cols-2 lg:grid-cols-3 w-full';
+    return 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 w-full';
   }, [allTiles.length]);
 
   // ==========================================

@@ -290,11 +290,20 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
         email: twoFactorEmail
       });
 
+      let sessionToken = res.token;
+      if (auth.currentUser) {
+        try {
+          sessionToken = await auth.currentUser.getIdToken();
+        } catch {
+          // Fallback to backend JWT
+        }
+      }
+
       resetAllFields();
       onClose();
 
       if (onAuthSuccess) {
-        onAuthSuccess(res.user, res.token);
+        onAuthSuccess(res.user, sessionToken);
       }
     } catch (err) {
       setErrorMsg(err.message || 'Invalid or expired 2FA code. Please check and try again.');
