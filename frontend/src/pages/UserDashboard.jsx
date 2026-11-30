@@ -692,7 +692,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
               )}
             </button>
 
-            {/* <button
+            <button
               onClick={() => { navigate('/dashboard/meet'); setMobileSidebarOpen(false); }}
               className={`w-full px-3.5 py-3 rounded-xl text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer ${activeTab === 'meet'
                 ? 'bg-blue-600 text-white shadow-xs'
@@ -707,7 +707,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
                 }`}>
                 HD
               </span>
-            </button> */}
+            </button>
 
             <button
               onClick={() => { navigate('/dashboard/notifications'); setMobileSidebarOpen(false); }}
