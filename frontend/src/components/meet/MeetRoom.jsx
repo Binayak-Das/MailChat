@@ -208,9 +208,11 @@ export default function MeetRoom({ user }) {
 
   // Refs
   const localStreamRef = useRef(null);
+  const [localStream, setLocalStream] = useState(null);
   const screenStreamRef = useRef(null);
   const lobbyVideoRef = useRef(null);
   const mediaStoppedRef = useRef(false);
+  const videoEnabledRef = useRef(videoEnabled);
   const iceServersRef = useRef(ICE_SERVERS.iceServers);
   const phaseRef = useRef(phase);
   const userRef = useRef(user);
@@ -256,6 +258,10 @@ export default function MeetRoom({ user }) {
     phaseRef.current = phase;
   }, [phase]);
 
+  useEffect(() => {
+    videoEnabledRef.current = videoEnabled;
+  }, [videoEnabled]);
+
   // Fetch ICE / TURN servers from backend
   useEffect(() => {
     if (!token) return;
@@ -292,6 +298,7 @@ export default function MeetRoom({ user }) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
+    setLocalStream(null);
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((t) => t.stop());
       screenStreamRef.current = null;
@@ -341,15 +348,26 @@ export default function MeetRoom({ user }) {
               frameRate: { ideal: 24, max: 30 }
             }
       };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch {
+        // Fallback to basic constraints if exact deviceId or ideal resolution/framerate fails
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      }
       if (mediaStoppedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
+      stream.getVideoTracks().forEach((t) => {
+        t.enabled = videoEnabledRef.current;
+      });
       localStreamRef.current = stream;
+      setLocalStream(stream);
 
       if (lobbyVideoRef.current) {
         lobbyVideoRef.current.srcObject = stream;
+        lobbyVideoRef.current.play?.().catch(() => {});
       }
 
       const list = await navigator.mediaDevices.enumerateDevices();
@@ -382,8 +400,10 @@ export default function MeetRoom({ user }) {
           return;
         }
         localStreamRef.current = audioOnly;
+        setLocalStream(audioOnly);
         setVideoEnabled(false);
       } catch {
+        setLocalStream(null);
         setAudioEnabled(false);
         setVideoEnabled(false);
         showToast('Camera/Mic unavailable. You can still join as a viewer.', 'info');
@@ -401,6 +421,20 @@ export default function MeetRoom({ user }) {
       stopAllMedia();
     };
   }, [startLocalMedia, stopAllMedia]);
+
+  // Ensure lobby camera preview attaches and plays whenever video is enabled or stream updates
+  useEffect(() => {
+    const el = lobbyVideoRef.current;
+    if (!el) return;
+    if (phase === 'lobby' && videoEnabled && localStream) {
+      if (el.srcObject !== localStream) {
+        el.srcObject = localStream;
+      }
+      el.play?.().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [phase, videoEnabled, localStream]);
 
   // Stop mic & camera immediately whenever meeting ends or errors
   useEffect(() => {
@@ -924,6 +958,13 @@ export default function MeetRoom({ user }) {
       });
     }
     setVideoEnabled(next);
+    if (
+      next &&
+      (!localStreamRef.current ||
+        localStreamRef.current.getVideoTracks().every((t) => t.readyState === 'ended'))
+    ) {
+      startLocalMedia(selectedAudioId, selectedVideoId);
+    }
     if (phase === 'in-call' && socketRef.current) {
       socketRef.current.emit('meet:media-state', { meetingCode, video: next });
     }
@@ -945,13 +986,14 @@ export default function MeetRoom({ user }) {
       screenStreamRef.current = null;
     }
     const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+    const hasLiveCam = Boolean(camTrack && camTrack.readyState === 'live');
     peerConnectionsRef.current.forEach((pc) => {
       const sender = getVideoSender(pc);
       if (sender) {
         sender
-          .replaceTrack(camTrack)
+          .replaceTrack(hasLiveCam ? camTrack : null)
           .then(() => {
-            if (camTrack) applyVideoBitrateCap(pc, 600000);
+            if (hasLiveCam) applyVideoBitrateCap(pc, 600000);
           })
           .catch(() => {});
       }
@@ -960,7 +1002,10 @@ export default function MeetRoom({ user }) {
     if (socketRef.current) {
       socketRef.current.emit('meet:media-state', { meetingCode, isScreenSharing: false });
     }
-  }, [meetingCode, applyVideoBitrateCap]);
+    if (!hasLiveCam && videoEnabledRef.current) {
+      startLocalMedia(selectedAudioId, selectedVideoId);
+    }
+  }, [meetingCode, applyVideoBitrateCap, startLocalMedia, selectedAudioId, selectedVideoId]);
 
   const toggleScreenShare = async () => {
     if (isScreenSharing) {
@@ -971,25 +1016,52 @@ export default function MeetRoom({ user }) {
       showToast('Screen sharing is disabled by the host.', 'error');
       return;
     }
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      showToast('Screen sharing requires a secure HTTPS connection.', 'error');
+      return;
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getDisplayMedia !== 'function'
     ) {
       showToast(
-        'Screen sharing is not supported on this mobile browser. Please use a desktop browser to present.',
+        'Screen sharing is not supported in this mobile browser. Try Chrome on Android or Safari on iOS 17+.',
         'error'
       );
       return;
     }
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          cursor: 'always',
-          frameRate: { ideal: 24, max: 30 }
-        },
-        audio: false
-      });
+      const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      let displayStream;
+      if (isMobile) {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false
+        });
+      } else {
+        try {
+          displayStream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              cursor: 'always',
+              frameRate: { ideal: 24, max: 30 }
+            },
+            audio: false
+          });
+        } catch (constraintErr) {
+          if (
+            constraintErr?.name === 'OverconstrainedError' ||
+            constraintErr?.name === 'TypeError'
+          ) {
+            displayStream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: false
+            });
+          } else {
+            throw constraintErr;
+          }
+        }
+      }
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) {
         showToast('No screen video track was selected.', 'error');

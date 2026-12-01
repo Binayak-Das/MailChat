@@ -855,14 +855,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
                 <Video className="w-4.5 h-4.5 shrink-0" />
                 <span>Meet</span>
               </div>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${activeTab === "meet"
-                  ? "bg-white/20 text-white"
-                  : "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300"
-                  }`}
-              >
-                HD
-              </span>
+
             </button>
 
             <button

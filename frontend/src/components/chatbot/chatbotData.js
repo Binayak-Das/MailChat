@@ -1,0 +1,620 @@
+export const OUT_OF_SCOPE_RESPONSE =
+  "Sorry, I don't have answers for this question. Please select one of the suggested questions or ask about MailChat features.";
+
+export const RESTRICTED_RESPONSE =
+  'Sorry, I cannot answer questions about admin controls, confidential information, or restricted system details.';
+
+const RESTRICTED_KEYWORDS = [
+  'admin',
+  'administrator',
+  'admin dashboard',
+  'admin panel',
+  'admin route',
+  'admin password',
+  'admin credential',
+  'manage users',
+  'user roles',
+  'permissions',
+  'reports',
+  'confidential',
+  'secret',
+  'credentials',
+  'api key',
+  'jwt',
+  'database',
+  'backend',
+  'server',
+  'env',
+  'private key',
+  'audit log',
+  'user data',
+  'other user',
+  'someone else',
+  'source code'
+];
+
+export const HARDCODED_QA = [
+  {
+    id: 'what-is-mailchat',
+    question: 'What is MailChat?',
+    keywords: [
+      'what is mailchat',
+      'about mailchat',
+      'mailchat app',
+      'what does mailchat do',
+      'overview',
+      'features'
+    ],
+    answer:
+      'MailChat is a unified team communication platform that combines smart email management, real-time direct & group chats, and built-in video meetings in one secure workspace.'
+  },
+  {
+    id: 'login-password-problem',
+    question: 'I forgot my password or cannot sign in',
+    keywords: [
+      'forgot password',
+      'forgot my password',
+      'reset password',
+      'reset my password',
+      'cannot sign in',
+      'cant sign in',
+      'login problem',
+      'login failed',
+      'invalid email',
+      'invalid password',
+      'google sign in',
+      'popup blocked',
+      'sign in issue',
+      'login issue'
+    ],
+    answer:
+      'Click "Forgot Password" in the sign-in modal to receive a password reset OTP by email and set a new password. If using Google Sign-In, make sure browser popups are allowed for MailChat. If you see "Too many failed attempts", wait a moment before retrying.'
+  },
+  {
+    id: 'two-factor-auth',
+    question: 'How do I enable or fix Two-Factor Authentication (2FA)?',
+    keywords: [
+      '2fa',
+      'two-factor',
+      'two factor',
+      'authentication',
+      'otp',
+      'resend otp',
+      'otp not received',
+      'security settings',
+      'enable 2fa',
+      'disable 2fa'
+    ],
+    answer:
+      'Open Dashboard → Settings → Security to enable or disable 2FA via OTP. During login, if your 2FA OTP does not arrive or expires, check your spam folder and use the "Resend OTP" option in the login modal.'
+  },
+  {
+    id: 'profile-update',
+    question: 'How do I update my profile name or account details?',
+    keywords: [
+      'update profile',
+      'change name',
+      'edit profile',
+      'profile picture',
+      'account details',
+      'profile modal'
+    ],
+    answer:
+      'In your User Dashboard, click your profile menu or avatar to open your profile settings, update your display name, and save your changes.'
+  },
+  {
+    id: 'email-management',
+    question: 'How do I send, reply, or organize emails?',
+    keywords: [
+      'send email',
+      'manage email',
+      'inbox',
+      'drafts',
+      'starred',
+      'trash',
+      'labels',
+      'forward email',
+      'reply email',
+      'compose email',
+      'mail module'
+    ],
+    answer:
+      'Open the Inbox tab in your dashboard to compose, reply, or forward emails. You can organize messages across Inbox, Sent, Drafts, Starred, and Trash folders, and apply custom labels.'
+  },
+  {
+    id: 'email-issues',
+    question: 'My emails or attachments are not sending or loading',
+    keywords: [
+      'email not sending',
+      'email failed',
+      'attachment problem',
+      'attachment not loading',
+      'cannot attach',
+      'cant attach',
+      'missing email',
+      'email not loading',
+      'draft lost',
+      'file preview'
+    ],
+    answer:
+      'Verify the recipient email address is valid and your internet connection is active. If an attachment fails, check the file size/type and try re-uploading. For missing emails, check Drafts, Trash, or use the refresh button in Inbox.'
+  },
+  {
+    id: 'universal-search',
+    question: 'How do I find an old email, chat, or file?',
+    keywords: [
+      'search',
+      'find email',
+      'find message',
+      'find file',
+      'filter',
+      'missing message',
+      'search bar'
+    ],
+    answer:
+      'Use the search bar in your dashboard to search across emails, chat messages, contacts, and shared attachments by keyword, sender, date, or folder.'
+  },
+  {
+    id: 'realtime-chat',
+    question: 'How does real-time chat work?',
+    keywords: [
+      'real-time chat',
+      'realtime chat',
+      'direct chat',
+      'group chat',
+      'typing indicator',
+      'read receipt',
+      'online status',
+      'chats tab',
+      'team chat'
+    ],
+    answer:
+      'Go to the Chats tab in your dashboard to message teammates in real time. You can see live online status, typing indicators, and Sent/Delivered/Read receipts.'
+  },
+  {
+    id: 'chat-delivery-problem',
+    question: 'My chat messages are not delivering or updating live',
+    keywords: [
+      'message not sending',
+      'chat not updating',
+      'not receiving messages',
+      'chat stuck',
+      'offline',
+      'socket',
+      'reconnect',
+      'delivery issue',
+      'chat problem'
+    ],
+    answer:
+      'Check your internet connection and refresh the page to reconnect real-time messaging. Also verify that the recipient is selected in the Chats tab; messages show Sent, Delivered, or Read status once synced.'
+  },
+  {
+    id: 'chat-message-actions',
+    question: 'Can I edit, delete, reply, or forward a chat message?',
+    keywords: [
+      'edit message',
+      'delete message',
+      'reply message',
+      'forward message',
+      'unsend',
+      'wrong message'
+    ],
+    answer:
+      'Yes! Hover or tap on a message in the Chats tab to access message actions—you can edit your sent messages, delete them, reply directly in thread, or forward them to another chat.'
+  },
+  {
+    id: 'video-meetings',
+    question: 'How do I start, schedule, or join a video meeting?',
+    keywords: [
+      'video meeting',
+      'start meeting',
+      'schedule meeting',
+      'join meeting',
+      'meet',
+      'meeting code',
+      'meeting link',
+      'waiting room',
+      'video call'
+    ],
+    answer:
+      'Open the Meet tab in your dashboard to start an instant meeting, schedule one for later (with an optional waiting room), or join an existing meeting by entering its meeting code or link.'
+  },
+  {
+    id: 'meeting-issues',
+    question: 'I cannot join a meeting or my camera/mic is not working',
+    keywords: [
+      'cannot join meeting',
+      'cant join meeting',
+      'camera not working',
+      'mic not working',
+      'microphone',
+      'audio not working',
+      'video not working',
+      'meeting ended',
+      'invalid code',
+      'meet problem'
+    ],
+    answer:
+      'Double-check that the meeting code or link is valid and that the host has not ended the meeting. For camera or microphone issues, allow camera and mic permissions in your browser site settings and ensure no other app is locking the device.'
+  },
+  {
+    id: 'notifications',
+    question: 'How do I manage notifications?',
+    keywords: [
+      'notification',
+      'notifications',
+      'alert settings',
+      'manage notifications'
+    ],
+    answer:
+      'You can view all alerts in the Notifications tab and customize Email Notifications, Desktop Audio Alerts, and Browser Push Notifications in Dashboard → Settings.'
+  },
+  {
+    id: 'notification-issues',
+    question: 'I am not receiving push notifications or sound alerts',
+    keywords: [
+      'not receiving notifications',
+      'no sound',
+      'sound not working',
+      'audio alert',
+      'push notification blocked',
+      'notifications not working',
+      'silent'
+    ],
+    answer:
+      'Go to Dashboard → Settings and ensure Desktop Audio Alerts and Push Notifications are toggled ON. If push notifications are blocked, click the lock icon in your browser address bar and set Notifications to "Allow".'
+  },
+  {
+    id: 'theme-toggle',
+    question: 'How do I switch between Light and Dark mode?',
+    keywords: [
+      'dark mode',
+      'light mode',
+      'theme',
+      'switch theme',
+      'appearance'
+    ],
+    answer:
+      'Use the Sun/Moon theme toggle button in the top navigation bar or inside your dashboard to switch between Light mode and Dark mode. Your preference is saved automatically.'
+  },
+  {
+    id: 'session-cookie-problem',
+    question: 'Why did I get logged out or why are preferences resetting?',
+    keywords: [
+      'logged out',
+      'session expired',
+      'preferences reset',
+      'cookie',
+      'cookies',
+      'stay signed in',
+      'keep me logged in'
+    ],
+    answer:
+      'MailChat stores your authentication session and preferences (such as theme and notification settings) in browser cookies. If you are logged out or settings reset, ensure browser cookies are enabled and not cleared automatically on exit.'
+  },
+  {
+    id: 'create-account',
+    question: 'How do I create a new MailChat account?',
+    keywords: [
+      'create account',
+      'sign up',
+      'signup',
+      'register',
+      'new account',
+      'join mailchat'
+    ],
+    answer:
+      'On the MailChat landing page, click Sign Up or Get Started to register with your name, email, and password, or sign up instantly using Google Sign-In.'
+  },
+  {
+    id: 'drafts-recovery',
+    question: 'Where do my unsent emails or drafts go?',
+    keywords: [
+      'where are drafts',
+      'unsent email',
+      'saved draft',
+      'resume draft',
+      'discard draft'
+    ],
+    answer:
+      'Any email you save without sending is stored in the Drafts folder inside your Inbox module. Open Drafts anytime to continue editing, send, or discard it.'
+  },
+  {
+    id: 'trash-recovery',
+    question: 'How do I recover or permanently delete an email?',
+    keywords: [
+      'recover email',
+      'restore email',
+      'deleted email',
+      'empty trash',
+      'permanently delete',
+      'trash folder'
+    ],
+    answer:
+      'Open the Trash folder in your Mail module to view deleted emails. From there you can restore an email back to your Inbox or permanently delete it.'
+  },
+  {
+    id: 'starred-emails',
+    question: 'How do I bookmark or star important emails?',
+    keywords: [
+      'star email',
+      'starred folder',
+      'bookmark email',
+      'important email',
+      'favorite email'
+    ],
+    answer:
+      'Click the star icon on any email in your Inbox or Sent list to mark it as important. You can view all starred conversations together in the Starred folder.'
+  },
+  {
+    id: 'group-chats',
+    question: 'How do I create or message in a group chat?',
+    keywords: [
+      'create group',
+      'group chat',
+      'add members',
+      'team group',
+      'group message'
+    ],
+    answer:
+      'In the Chats tab, start a new group conversation by selecting multiple teammates. Everyone in the group can exchange real-time messages, replies, and shared files.'
+  },
+  {
+    id: 'file-sharing-previews',
+    question: 'What types of files can I share and preview?',
+    keywords: [
+      'file types',
+      'share files',
+      'preview file',
+      'pdf',
+      'image',
+      'document',
+      'spreadsheet',
+      'media sharing'
+    ],
+    answer:
+      'MailChat supports sharing documents, PDFs, spreadsheets, presentations, and images in both emails and chats, with built-in in-app previews so you can view files without downloading first.'
+  },
+  {
+    id: 'invite-to-meeting',
+    question: 'How do I invite teammates to a video meeting?',
+    keywords: [
+      'invite to meeting',
+      'share meeting',
+      'copy meeting link',
+      'send meeting code',
+      'invite teammate'
+    ],
+    answer:
+      'In the Meet tab (or inside an active meeting), use the Share or Copy Link option to send the meeting code or URL directly to teammates.'
+  },
+  {
+    id: 'meeting-waiting-room',
+    question: 'Why am I stuck in a meeting waiting room?',
+    keywords: [
+      'stuck in waiting room',
+      'waiting for host',
+      'admit me',
+      'host has not joined'
+    ],
+    answer:
+      'If the meeting host enabled the Waiting Room option, participants must wait until the host admits them. Stay on the waiting screen and you will enter automatically once approved.'
+  },
+  {
+    id: 'mobile-responsive',
+    question: 'Can I use MailChat on mobile or tablet?',
+    keywords: [
+      'mobile',
+      'tablet',
+      'phone',
+      'responsive',
+      'small screen',
+      'sidebar menu'
+    ],
+    answer:
+      'Yes! MailChat is fully responsive on desktop, tablet, and mobile browsers. On smaller screens, use the top menu button to open the navigation sidebar.'
+  },
+  {
+    id: 'policies-legal',
+    question: 'Where can I read the Privacy Policy, Terms, or Cookie Policy?',
+    keywords: [
+      'privacy policy',
+      'terms',
+      'terms and conditions',
+      'cookie policy',
+      'legal'
+    ],
+    answer:
+      'You can view MailChat’s Terms (/terms), Privacy Policy (/privacy), and Cookie Policy (/cookies) from the landing page footer or the cookie notice banner.'
+  },
+  {
+    id: 'chat-reactions-emojis',
+    question: 'How do I react to a chat message or use emojis?',
+    keywords: [
+      'react',
+      'reaction',
+      'emoji',
+      'emojis',
+      'emoji picker',
+      'thumbs up'
+    ],
+    answer:
+      'Hover or tap on any message in the Chats tab to pick an emoji reaction. You can also use the emoji picker in both the Chats message bar and the Mail compose/reply editor.'
+  },
+  {
+    id: 'contacts-management',
+    question: 'How do I search users, add contacts, or remove contacts?',
+    keywords: [
+      'add contact',
+      'remove contact',
+      'contacts',
+      'find user',
+      'search user',
+      'start direct chat'
+    ],
+    answer:
+      'In the Chats tab, use the user search bar to find teammates by name or email. You can start a direct chat right away and add or remove them from your Contacts list.'
+  },
+  {
+    id: 'block-unblock-user',
+    question: 'How do I block or unblock someone in Chat?',
+    keywords: [
+      'block user',
+      'unblock user',
+      'block someone',
+      'unblock someone',
+      'stop messages'
+    ],
+    answer:
+      'Open the chat with that person in the Chats tab and choose Block User from the chat options menu. You can unblock them anytime from the same menu.'
+  },
+  {
+    id: 'report-user',
+    question: 'How do I report a user?',
+    keywords: [
+      'report user',
+      'report someone',
+      'report abuse',
+      'flag user',
+      'inappropriate'
+    ],
+    answer:
+      'In the Chats tab, open the conversation options menu and select Report User to submit a report with details for review.'
+  },
+  {
+    id: 'group-management',
+    question: 'How do I rename a group, add/remove members, or leave a group?',
+    keywords: [
+      'rename group',
+      'add member',
+      'remove member',
+      'leave group',
+      'group settings',
+      'exit group'
+    ],
+    answer:
+      'Open the group chat in the Chats tab and click the group info/settings header. From there you can rename the group, add or remove members, or leave the group.'
+  },
+  {
+    id: 'bulk-email-actions',
+    question: 'How do I select multiple emails to mark as read, delete, or empty Trash?',
+    keywords: [
+      'select all emails',
+      'mark as read',
+      'bulk delete',
+      'bulk restore',
+      'empty trash',
+      'multiple emails'
+    ],
+    answer:
+      'Use the checkboxes next to emails (or Select All at the top of the list) in your Mail module to mark multiple emails as read, delete them, or restore them. Inside Trash, you can also click Empty Trash.'
+  },
+  {
+    id: 'meeting-chat-polls',
+    question: 'Can I send chat messages or create polls during a video meeting?',
+    keywords: [
+      'meeting chat',
+      'in-meeting chat',
+      'create poll',
+      'vote poll',
+      'close poll',
+      'meeting poll'
+    ],
+    answer:
+      'Yes! Inside an active video meeting room, open the side panel to send live meeting chat messages or create, vote in, and close polls with participants.'
+  },
+  {
+    id: 'meeting-host-controls',
+    question: 'How do I lock a meeting or end it for everyone?',
+    keywords: [
+      'lock meeting',
+      'unlock meeting',
+      'end meeting for all',
+      'end for all',
+      'host controls',
+      'leave call'
+    ],
+    answer:
+      'As the meeting host inside a Meet room, you can toggle Meeting Lock or Waiting Room to control new entries, or click End for All to close the meeting for every participant.'
+  },
+  {
+    id: 'test-notification',
+    question: 'How do I test if my notifications are working?',
+    keywords: [
+      'test notification',
+      'test alert',
+      'check notification',
+      'send test'
+    ],
+    answer:
+      'Go to Dashboard → Settings and click the Send Test Notification button to verify that your desktop push notifications and audio alerts are working properly.'
+  },
+  {
+    id: 'mark-notifications-read',
+    question: 'How do I mark all notifications as read?',
+    keywords: [
+      'mark all read',
+      'clear notifications',
+      'unread notifications',
+      'notifications badge'
+    ],
+    answer:
+      'Open the Notifications tab in your dashboard and click Mark All as Read to clear your unread notification badge.'
+  }
+];
+
+function normalizeText(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+
+export function getChatbotReply(rawInput) {
+  const normalized = normalizeText(rawInput);
+  if (!normalized) {
+    return { status: 'out_of_scope', text: OUT_OF_SCOPE_RESPONSE };
+  }
+
+  // 1. Block admin and confidential queries first
+  const isRestricted = RESTRICTED_KEYWORDS.some((kw) =>
+    normalized.includes(normalizeText(kw))
+  );
+  if (isRestricted) {
+    return { status: 'restricted', text: RESTRICTED_RESPONSE };
+  }
+
+  // 2. Exact question match
+  const exactMatch = HARDCODED_QA.find(
+    (item) => normalizeText(item.question) === normalized
+  );
+  if (exactMatch) {
+    return { status: 'matched', text: exactMatch.answer };
+  }
+
+  // 3. Keyword / phrase match against hardcoded application topics
+  let bestMatch = null;
+  let bestScore = 0;
+
+  for (const item of HARDCODED_QA) {
+    let score = 0;
+    for (const kw of item.keywords) {
+      const normalizedKw = normalizeText(kw);
+      if (normalized.includes(normalizedKw)) {
+        score += normalizedKw.split(' ').length;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestMatch = item;
+    }
+  }
+
+  if (bestScore > 0 && bestMatch) {
+    return { status: 'matched', text: bestMatch.answer };
+  }
+
+  return { status: 'out_of_scope', text: OUT_OF_SCOPE_RESPONSE };
+}
