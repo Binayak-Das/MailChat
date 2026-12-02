@@ -33,6 +33,310 @@ const RESTRICTED_KEYWORDS = [
   'source code'
 ];
 
+export const BASIC_QA = [
+  {
+    id: 'greeting',
+    greetingOnly: true,
+    phrases: [
+      'hi',
+      'hii',
+      'hiii',
+      'hello',
+      'helo',
+      'helloo',
+      'hey',
+      'heyy',
+      'heyyy',
+      'hola',
+      'yo',
+      'greetings',
+      'hi there',
+      'hello there',
+      'hey there',
+      'hi mailchat',
+      'hello mailchat',
+      'hey mailchat',
+      'hi mailchat ai',
+      'hello mailchat ai',
+      'hey mailchat ai',
+      'good day',
+      'howdy',
+      'namaste',
+      'salam',
+      'assalamu alaikum'
+    ],
+    answer:
+      "Hi there! I'm MailChat AI. How can I help you with MailChat today? You can ask me about emails, chats, meetings, settings, or pick one of the suggested questions."
+  },
+  {
+    id: 'good-morning',
+    greetingOnly: true,
+    phrases: ['good morning', 'morning'],
+    answer: 'Good morning! How can I help you with MailChat today?'
+  },
+  {
+    id: 'good-afternoon',
+    greetingOnly: true,
+    phrases: ['good afternoon', 'afternoon'],
+    answer: 'Good afternoon! How can I help you with MailChat today?'
+  },
+  {
+    id: 'good-evening',
+    greetingOnly: true,
+    phrases: ['good evening', 'evening'],
+    answer: 'Good evening! How can I help you with MailChat today?'
+  },
+  {
+    id: 'good-night',
+    greetingOnly: true,
+    phrases: ['good night', 'goodnight'],
+    answer: "Good night! If you need anything in MailChat later, I'll be right here."
+  },
+  {
+    id: 'how-are-you',
+    phrases: [
+      'how are you',
+      'how are u',
+      'how r u',
+      'how are you doing',
+      "how's it going",
+      'how is it going',
+      'how are things',
+      'how do you do',
+      "what's up",
+      'what is up',
+      'wassup',
+      'sup'
+    ],
+    answer: "I'm doing great, thanks for asking! How can I help you with MailChat today?"
+  },
+  {
+    id: 'who-are-you',
+    phrases: [
+      'who are you',
+      'who r u',
+      'what are you',
+      'what is your name',
+      "what's your name",
+      'whats your name',
+      'tell me about yourself',
+      'introduce yourself'
+    ],
+    answer:
+      "I'm MailChat AI, your built-in assistant for MailChat. I can answer questions about emails, real-time chats, video meetings, notifications, and account settings."
+  },
+  {
+    id: 'are-you-bot',
+    phrases: [
+      'are you a bot',
+      'are you an ai',
+      'are you ai',
+      'are you human',
+      'are you real',
+      'are you a robot'
+    ],
+    answer:
+      "I'm MailChat AI, an automated assistant built to help you navigate MailChat features and troubleshoot common questions."
+  },
+  {
+    id: 'what-can-you-do',
+    phrases: [
+      'what can you do',
+      'how can you help',
+      'how can you help me',
+      'what do you do',
+      'help',
+      'help me',
+      'i need help'
+    ],
+    answer:
+      'I can help you use MailChat! Ask me about sending or organizing emails, real-time direct and group chats, starting or joining video meetings, managing notifications, 2FA, or troubleshooting common issues.'
+  },
+  {
+    id: 'nice-to-meet-you',
+    phrases: ['nice to meet you', 'glad to meet you', 'pleased to meet you'],
+    answer: 'Nice to meet you too! How can I help you with MailChat today?'
+  },
+  {
+    id: 'thanks',
+    phrases: [
+      'thanks',
+      'thank you',
+      'thank u',
+      'thx',
+      'ty',
+      'thanks a lot',
+      'thank you very much',
+      'thank you so much',
+      'appreciate it'
+    ],
+    answer: "You're welcome! Let me know if there's anything else I can help you with."
+  },
+  {
+    id: 'acknowledgment',
+    greetingOnly: true,
+    phrases: [
+      'ok',
+      'okay',
+      'k',
+      'got it',
+      'alright',
+      'sure',
+      'cool',
+      'nice',
+      'great',
+      'awesome',
+      'perfect',
+      'sounds good',
+      'understood'
+    ],
+    answer: 'Glad to hear that! Feel free to ask if you have any other questions about MailChat.'
+  },
+  {
+    id: 'goodbye',
+    phrases: [
+      'bye',
+      'goodbye',
+      'good bye',
+      'see you',
+      'see ya',
+      'cya',
+      'later',
+      'take care',
+      'farewell',
+      'talk to you later',
+      'ttyl'
+    ],
+    answer: 'Goodbye! Have a great day, and reach out anytime if you need help with MailChat.'
+  },
+  {
+    id: 'user-wellbeing',
+    greetingOnly: true,
+    phrases: [
+      'i am fine',
+      "i'm fine",
+      'i am good',
+      "i'm good",
+      'doing good',
+      'doing well',
+      'all good',
+      'pretty good',
+      'not bad',
+      'great thanks',
+      'fine thanks'
+    ],
+    answer: "That's great to hear! What can I help you with in MailChat today?"
+  },
+  {
+    id: 'bot-day',
+    phrases: [
+      'how is your day',
+      "how's your day",
+      'how was your day',
+      'how have you been'
+    ],
+    answer:
+      'My day is going wonderfully—ready to help you with MailChat anytime! What can I assist you with?'
+  },
+  {
+    id: 'compliment',
+    phrases: [
+      'you are helpful',
+      "you're helpful",
+      'good job',
+      'well done',
+      'nice work',
+      'you are awesome',
+      "you're awesome",
+      'love this',
+      'great job',
+      'smart bot'
+    ],
+    answer: "Thank you so much! I'm always here to help you get the most out of MailChat."
+  },
+  {
+    id: 'apology',
+    greetingOnly: true,
+    phrases: ['sorry', 'my bad', 'apologies', 'oops', 'excuse me'],
+    answer: 'No worries at all! How can I help you?'
+  },
+  {
+    id: 'no-more-questions',
+    greetingOnly: true,
+    phrases: [
+      'no',
+      'nope',
+      'nothing',
+      'no thanks',
+      'no thank you',
+      'nothing else',
+      'all set',
+      "that's all",
+      'thats all',
+      "i'm all set"
+    ],
+    answer: 'Sounds good! Feel free to reach out whenever you have a question about MailChat.'
+  },
+  {
+    id: 'yes-prompt',
+    greetingOnly: true,
+    phrases: ['yes', 'yeah', 'yep', 'yup', 'please', 'sure thing'],
+    answer:
+      'Great! Go ahead and type your question about MailChat, or pick one from the Suggested Questions below.'
+  },
+  {
+    id: 'ask-question',
+    phrases: [
+      'i have a question',
+      'can i ask a question',
+      'can i ask you something',
+      'can you help me',
+      'need your help'
+    ],
+    answer:
+      'Of course! Go ahead and ask your question about MailChat, or select one of the suggested questions below.'
+  },
+  {
+    id: 'who-made-you',
+    phrases: [
+      'who made you',
+      'who created you',
+      'who built you',
+      'what is mailchat ai'
+    ],
+    answer:
+      "I'm MailChat AI, the built-in assistant for the MailChat platform, designed to help you with emails, chats, meetings, and account settings."
+  },
+  {
+    id: 'language-support',
+    phrases: [
+      'what languages do you speak',
+      'do you speak other languages',
+      'which language',
+      'language support'
+    ],
+    answer: 'I currently understand and reply in English. Feel free to ask me anything about MailChat!'
+  },
+  {
+    id: 'joke',
+    phrases: ['tell me a joke', 'joke', 'make me laugh', 'say something funny'],
+    answer:
+      'Why did the email go to therapy? Because it had too many attachments! 😄 Now, how can I help you with MailChat?'
+  },
+  {
+    id: 'time-date',
+    phrases: [
+      'what time is it',
+      'what is the time',
+      'what is the date',
+      'what day is it',
+      "today's date"
+    ],
+    answer:
+      "I don't have access to your live clock, so please check your device's clock. Let me know if you need help scheduling a meeting in MailChat!"
+  }
+];
+
 export const HARDCODED_QA = [
   {
     id: 'what-is-mailchat',
@@ -560,6 +864,46 @@ export const HARDCODED_QA = [
     ],
     answer:
       'Open the Notifications tab in your dashboard and click Mark All as Read to clear your unread notification badge.'
+  },
+  {
+    id: 'logout-account',
+    question: 'How do I log out or sign out of MailChat?',
+    keywords: [
+      'logout',
+      'log out',
+      'sign out',
+      'signout',
+      'exit account'
+    ],
+    answer:
+      'Click your profile menu or avatar in the User Dashboard and select Log Out / Sign Out to safely end your current session.'
+  },
+  {
+    id: 'screen-sharing',
+    question: 'How do I share my screen in a video meeting?',
+    keywords: [
+      'share screen',
+      'screen share',
+      'screenshare',
+      'present screen',
+      'stop sharing'
+    ],
+    answer:
+      'Inside an active Meet room, click the Share Screen button in the meeting controls bar to present your screen, window, or browser tab. Click it again to stop sharing.'
+  },
+  {
+    id: 'security-privacy',
+    question: 'Is MailChat secure and how is my account protected?',
+    keywords: [
+      'is mailchat safe',
+      'is it secure',
+      'security',
+      'data protection',
+      'account protection',
+      'safe to use'
+    ],
+    answer:
+      'MailChat protects your account with authenticated sessions, optional Two-Factor Authentication (2FA) via OTP, and user blocking/reporting controls. You can also review the Privacy Policy for full details.'
   }
 ];
 
@@ -787,16 +1131,57 @@ function isFuzzyTokenMatch(a, b) {
   return true;
 }
 
+const INDEXED_BASIC_QA = BASIC_QA.map((item) => ({
+  ...item,
+  normalizedPhrases: item.phrases.map(normalizeText)
+}));
+
+const PRIORITY_CONVERSATIONAL_IDS = new Set([
+  'how-are-you',
+  'who-are-you',
+  'are-you-bot',
+  'nice-to-meet-you'
+]);
+
+function hasWholePhrase(text, phrase) {
+  return (
+    text === phrase ||
+    text.startsWith(`${phrase} `) ||
+    text.endsWith(` ${phrase}`) ||
+    text.includes(` ${phrase} `)
+  );
+}
+
+function findExactBasicQa(normalized) {
+  const collapsed = normalized.replace(/(.)\1{2,}/g, '$1$1');
+  const tripleToSingleCollapsed = normalized.replace(/(.)\1{2,}/g, '$1');
+
+  return INDEXED_BASIC_QA.find((item) =>
+    item.normalizedPhrases.some(
+      (phrase) =>
+        phrase === normalized ||
+        phrase === collapsed ||
+        phrase === tripleToSingleCollapsed
+    )
+  );
+}
+
+function findPhraseBasicQa(normalized, onlyPriority = false) {
+  return INDEXED_BASIC_QA.find((item) => {
+    if (onlyPriority && !PRIORITY_CONVERSATIONAL_IDS.has(item.id)) {
+      return false;
+    }
+    return item.normalizedPhrases.some((phrase) =>
+      hasWholePhrase(normalized, phrase)
+    );
+  });
+}
+
 const INDEXED_QA = HARDCODED_QA.map((item) => {
   const tokens = new Set(tokenize(`${item.question} ${item.keywords.join(' ')}`));
   return { item, tokens: Array.from(tokens) };
 });
 
-/**
- * Resolves user input against restricted topics and the limited hardcoded MailChat Q&A list.
- * Supports exact matches, phrase matches, synonym/stem matching, and 1-char typo tolerance.
- * Returns { status: 'matched' | 'restricted' | 'out_of_scope', text: string }.
- */
 export function getChatbotReply(rawInput) {
   const normalized = normalizeText(rawInput);
   if (!normalized) {
@@ -811,7 +1196,13 @@ export function getChatbotReply(rawInput) {
     return { status: 'restricted', text: RESTRICTED_RESPONSE };
   }
 
-  // 2. Exact question match
+  // 2. Exact basic conversational match (greetings, thanks, goodbye, help, etc.)
+  const exactBasicMatch = findExactBasicQa(normalized);
+  if (exactBasicMatch) {
+    return { status: 'matched', text: exactBasicMatch.answer };
+  }
+
+  // 3. Exact question match
   const exactMatch = HARDCODED_QA.find(
     (item) => normalizeText(item.question) === normalized
   );
@@ -819,7 +1210,13 @@ export function getChatbotReply(rawInput) {
     return { status: 'matched', text: exactMatch.answer };
   }
 
-  // 3. Phrase + token + fuzzy match against hardcoded application topics
+  // 4. Priority conversational phrases (e.g. "hi, how are you?", "what is your name?")
+  const priorityBasicMatch = findPhraseBasicQa(normalized, true);
+  if (priorityBasicMatch) {
+    return { status: 'matched', text: priorityBasicMatch.answer };
+  }
+
+  // 5. Phrase + token + fuzzy match against hardcoded application topics
   const userTokens = tokenize(rawInput);
   let bestMatch = null;
   let bestScore = 0;
@@ -854,6 +1251,12 @@ export function getChatbotReply(rawInput) {
 
   if (bestScore >= 2 && bestMatch) {
     return { status: 'matched', text: bestMatch.answer };
+  }
+
+  // 6. Fallback basic conversational phrase match (e.g. "hi friend", "thanks a ton")
+  const fallbackBasicMatch = findPhraseBasicQa(normalized, false);
+  if (fallbackBasicMatch) {
+    return { status: 'matched', text: fallbackBasicMatch.answer };
   }
 
   return { status: 'out_of_scope', text: OUT_OF_SCOPE_RESPONSE };
