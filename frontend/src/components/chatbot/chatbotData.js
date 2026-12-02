@@ -567,11 +567,236 @@ function normalizeText(text) {
   return text
     .toLowerCase()
     .replace(/[^\w\s-]/g, ' ')
+    .replace(/\bmail\s+chat\b/g, 'mailchat')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being',
+  'i', 'me', 'my', 'we', 'our', 'you', 'your', 'it', 'its', 'they', 'them',
+  'how', 'what', 'why', 'where', 'when', 'who', 'which', 'can', 'could', 'would',
+  'should', 'do', 'does', 'did', 'will', 'to', 'of', 'in', 'on', 'at', 'for',
+  'from', 'by', 'with', 'about', 'into', 'or', 'and', 'but', 'if', 'not', 'no',
+  'please', 'tell', 'explain', 'show', 'give', 'get', 'make', 'use', 'using',
+  'there', 'here', 'this', 'that', 'these', 'those', 'any', 'some', 'have', 'has'
+]);
 
+const SYNONYM_MAP = {
+  mail: 'email',
+  mails: 'email',
+  emails: 'email',
+  emailing: 'email',
+  inbox: 'email',
+  compose: 'email',
+  send: 'send',
+  sending: 'send',
+  sent: 'send',
+  reply: 'reply',
+  replies: 'reply',
+  forward: 'forward',
+  forwarding: 'forward',
+  msg: 'message',
+  msgs: 'message',
+  messages: 'message',
+  messaging: 'message',
+  text: 'message',
+  texting: 'message',
+  dm: 'chat',
+  chats: 'chat',
+  chatting: 'chat',
+  conversation: 'chat',
+  conversations: 'chat',
+  pic: 'file',
+  pics: 'file',
+  photo: 'file',
+  photos: 'file',
+  image: 'file',
+  images: 'file',
+  pdf: 'file',
+  doc: 'file',
+  docs: 'file',
+  document: 'file',
+  documents: 'file',
+  spreadsheet: 'file',
+  spreadsheets: 'file',
+  attachment: 'attachment',
+  attachments: 'attachment',
+  attach: 'attachment',
+  upload: 'attachment',
+  files: 'file',
+  call: 'meeting',
+  calls: 'meeting',
+  meet: 'meeting',
+  meets: 'meeting',
+  meetings: 'meeting',
+  conference: 'meeting',
+  cam: 'camera',
+  webcam: 'camera',
+  mic: 'microphone',
+  audio: 'microphone',
+  hear: 'microphone',
+  voice: 'microphone',
+  screen: 'screenshare',
+  signin: 'login',
+  login: 'login',
+  log: 'login',
+  logged: 'login',
+  logout: 'logout',
+  signout: 'logout',
+  signup: 'signup',
+  register: 'signup',
+  registration: 'signup',
+  passwd: 'password',
+  pass: 'password',
+  passwords: 'password',
+  otp: 'otp',
+  twofactor: '2fa',
+  verification: '2fa',
+  verify: '2fa',
+  authenticate: '2fa',
+  authentication: '2fa',
+  alert: 'notification',
+  alerts: 'notification',
+  notify: 'notification',
+  notifications: 'notification',
+  sound: 'notification',
+  ring: 'notification',
+  bell: 'notification',
+  dark: 'theme',
+  light: 'theme',
+  night: 'theme',
+  appearance: 'theme',
+  mode: 'theme',
+  del: 'delete',
+  deleted: 'delete',
+  deleting: 'delete',
+  remove: 'delete',
+  erase: 'delete',
+  bin: 'trash',
+  restore: 'recover',
+  recover: 'recover',
+  drafts: 'draft',
+  unsent: 'draft',
+  starred: 'star',
+  bookmark: 'star',
+  favorite: 'star',
+  groups: 'group',
+  team: 'group',
+  members: 'member',
+  contacts: 'contact',
+  friend: 'contact',
+  friends: 'contact',
+  people: 'contact',
+  teammate: 'contact',
+  teammates: 'contact',
+  find: 'search',
+  searching: 'search',
+  filter: 'search',
+  blocked: 'block',
+  blocking: 'block',
+  unblock: 'block',
+  flag: 'report',
+  abuse: 'report',
+  spam: 'report',
+  emojis: 'emoji',
+  react: 'reaction',
+  reactions: 'reaction',
+  polls: 'poll',
+  vote: 'poll',
+  voting: 'poll',
+  lock: 'lock',
+  unlock: 'lock',
+  mobile: 'mobile',
+  phone: 'mobile',
+  android: 'mobile',
+  iphone: 'mobile',
+  ios: 'mobile',
+  tablet: 'mobile',
+  responsive: 'mobile',
+  cookies: 'cookie',
+  policies: 'policy',
+  terms: 'policy',
+  privacy: 'policy',
+  legal: 'policy',
+  cant: 'problem',
+  cannot: 'problem',
+  unable: 'problem',
+  failed: 'problem',
+  failing: 'problem',
+  error: 'problem',
+  issue: 'problem',
+  issues: 'problem',
+  problems: 'problem',
+  stuck: 'problem',
+  broken: 'problem',
+  working: 'problem',
+  fix: 'problem',
+  trouble: 'problem',
+  profile: 'profile',
+  name: 'profile',
+  display: 'profile',
+  account: 'account'
+};
+
+const GENERIC_TOKENS = new Set(['problem', 'account', 'send', 'delete', 'search']);
+
+function canonicalizeToken(word) {
+  if (SYNONYM_MAP[word]) return SYNONYM_MAP[word];
+  if (word.length > 4 && word.endsWith('s') && !word.endsWith('ss')) {
+    const singular = word.slice(0, -1);
+    return SYNONYM_MAP[singular] || singular;
+  }
+  return word;
+}
+
+function tokenize(text) {
+  const normalized = normalizeText(text);
+  if (!normalized) return [];
+  return normalized
+    .split(' ')
+    .filter((w) => w && !STOP_WORDS.has(w))
+    .map(canonicalizeToken);
+}
+
+function isFuzzyTokenMatch(a, b) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let diffs = 0;
+  if (a.length === b.length) {
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) diffs += 1;
+      if (diffs > 1) return false;
+    }
+    return diffs === 1;
+  }
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0;
+  let j = 0;
+  while (i < shorter.length && j < longer.length) {
+    if (shorter[i] !== longer[j]) {
+      diffs += 1;
+      if (diffs > 1) return false;
+      j += 1;
+    } else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return true;
+}
+
+const INDEXED_QA = HARDCODED_QA.map((item) => {
+  const tokens = new Set(tokenize(`${item.question} ${item.keywords.join(' ')}`));
+  return { item, tokens: Array.from(tokens) };
+});
+
+/**
+ * Resolves user input against restricted topics and the limited hardcoded MailChat Q&A list.
+ * Supports exact matches, phrase matches, synonym/stem matching, and 1-char typo tolerance.
+ * Returns { status: 'matched' | 'restricted' | 'out_of_scope', text: string }.
+ */
 export function getChatbotReply(rawInput) {
   const normalized = normalizeText(rawInput);
   if (!normalized) {
@@ -594,25 +819,40 @@ export function getChatbotReply(rawInput) {
     return { status: 'matched', text: exactMatch.answer };
   }
 
-  // 3. Keyword / phrase match against hardcoded application topics
+  // 3. Phrase + token + fuzzy match against hardcoded application topics
+  const userTokens = tokenize(rawInput);
   let bestMatch = null;
   let bestScore = 0;
 
-  for (const item of HARDCODED_QA) {
+  for (const { item, tokens: itemTokens } of INDEXED_QA) {
     let score = 0;
+
     for (const kw of item.keywords) {
       const normalizedKw = normalizeText(kw);
       if (normalized.includes(normalizedKw)) {
-        score += normalizedKw.split(' ').length;
+        score += normalizedKw.split(' ').length * 4;
       }
     }
-    if (score > bestScore) {
+
+    let matchedSpecificToken = false;
+    for (const uTok of userTokens) {
+      if (itemTokens.includes(uTok)) {
+        const weight = GENERIC_TOKENS.has(uTok) ? 1 : 3;
+        score += weight;
+        if (!GENERIC_TOKENS.has(uTok)) matchedSpecificToken = true;
+      } else if (itemTokens.some((iTok) => isFuzzyTokenMatch(uTok, iTok))) {
+        score += 2;
+        matchedSpecificToken = true;
+      }
+    }
+
+    if ((score >= 4 || matchedSpecificToken) && score > bestScore) {
       bestScore = score;
       bestMatch = item;
     }
   }
 
-  if (bestScore > 0 && bestMatch) {
+  if (bestScore >= 2 && bestMatch) {
     return { status: 'matched', text: bestMatch.answer };
   }
 

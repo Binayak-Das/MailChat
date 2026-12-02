@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { cookieStorage } from '../../services/storage';
@@ -35,8 +35,15 @@ import {
   AlertTriangle,
   Video,
   Copy,
-  ExternalLink
+  ExternalLink,
+  Bot,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  Mic,
+  MicOff
 } from 'lucide-react';
+import { HARDCODED_QA, getChatbotReply } from '../chatbot/chatbotData';
 import {
   fetchChats,
   accessOrCreateChat,
@@ -160,6 +167,48 @@ const formatLastSeen = (dateString) => {
   return `${monthStr} ${day}, ${date.getFullYear()} at ${timeStr}`;
 };
 
+const getLocalDateKey = (dateInput) => {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const formatChatDateLabel = (dateInput) => {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const key = getLocalDateKey(d);
+  const todayKey = getLocalDateKey(now);
+  if (key === todayKey) return 'Today';
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (key === getLocalDateKey(yesterday)) return 'Yesterday';
+
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const formatChatListTimestamp = (dateInput) => {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const key = getLocalDateKey(d);
+  if (key === getLocalDateKey(now)) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (key === getLocalDateKey(yesterday)) return 'Yesterday';
+
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+};
+
 const ModalPortal = ({ children }) => {
   if (typeof document === 'undefined') return null;
   return createPortal(children, document.body);
@@ -238,6 +287,38 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   const [newGroupName, setNewGroupName] = useState('');
   const [addingMemberUserId, setAddingMemberUserId] = useState('');
 
+  // Default MailChat AI assistant state
+  const MAILCHAT_AI_CHAT_ID = 'mailchat-ai-assistant';
+  const [aiMessages, setAiMessages] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(`mailchat_ai_msgs_${currentUserId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [
+      {
+        _id: 'ai-welcome',
+        id: 'ai-welcome',
+        sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+        content:
+          'Hi! I am MailChat AI. Pick a suggested question below or type your own!',
+        readBy: [],
+        deliveredTo: [],
+        reactions: [],
+        createdAt: new Date().toISOString()
+      }
+    ];
+  });
+  const [aiTyping, setAiTyping] = useState(false);
+  const [showAiSuggestions, setShowAiSuggestions] = useState(true);
+  const aiTypingTimerRef = useRef(null);
+  const [isListening, setIsListening] = useState(false);
+  const speechRecognitionRef = useRef(null);
+
   const processedReceivedMsgIdsRef = useRef(new Set());
 
   const messagesEndRef = useRef(null);
@@ -271,8 +352,159 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     messagesEndRef.current?.scrollIntoView({ behavior });
   };
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(`mailchat_ai_msgs_${currentUserId}`, JSON.stringify(aiMessages));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [aiMessages, currentUserId]);
+
+  useEffect(() => {
+    return () => {
+      if (aiTypingTimerRef.current) {
+        clearTimeout(aiTypingTimerRef.current);
+      }
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // Ignore stop errors on unmount
+        }
+      }
+    };
+  }, []);
+
+  const stopVoiceRecognition = useCallback(() => {
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      speechRecognitionRef.current = null;
+    }
+    setIsListening(false);
+  }, []);
+
+  const handleToggleVoiceRecognition = async () => {
+    if (isListening) {
+      stopVoiceRecognition();
+      return;
+    }
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      showToast?.('Voice recognition requires a secure HTTPS connection.', 'error');
+      return;
+    }
+
+    const SpeechRecognition =
+      typeof window !== 'undefined' &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (!SpeechRecognition) {
+      showToast?.('Voice recognition is not supported in this browser. Try Chrome or Edge.', 'error');
+      return;
+    }
+
+    // Ensure microphone permission is granted before starting SpeechRecognition
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStream.getTracks().forEach((t) => t.stop());
+      } catch (err) {
+        if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+          showToast?.('No microphone was found on this device.', 'error');
+        } else {
+          showToast?.('Microphone permission denied for voice recognition.', 'error');
+        }
+        return;
+      }
+    }
+
+    const startRecognition = (useDefaultLang = false) => {
+      if (speechRecognitionRef.current) {
+        try {
+          speechRecognitionRef.current.abort();
+        } catch {
+          // Ignore abort errors
+        }
+        speechRecognitionRef.current = null;
+      }
+
+      const recognition = new SpeechRecognition();
+      if (!useDefaultLang && navigator?.language) {
+        recognition.lang = navigator.language;
+      }
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          transcript += event.results[i][0]?.transcript || '';
+        }
+        setMessageInput(transcript.trimStart());
+      };
+
+      recognition.onerror = (event) => {
+        const errCode = event?.error;
+        if (errCode === 'language-not-supported' && !useDefaultLang) {
+          startRecognition(true);
+          return;
+        }
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          showToast?.('Microphone permission denied for voice recognition.', 'error');
+        } else if (errCode === 'audio-capture') {
+          showToast?.('No microphone found or microphone is in use.', 'error');
+        } else if (errCode === 'network') {
+          showToast?.('Speech recognition service unavailable. Check your connection or try Chrome/Edge.', 'error');
+        } else if (errCode === 'no-speech') {
+          showToast?.('No speech was detected. Please try again.', 'info');
+        } else if (errCode && errCode !== 'aborted') {
+          showToast?.(`Voice recognition failed (${errCode}). Please try again.`, 'error');
+        }
+        setIsListening(false);
+        speechRecognitionRef.current = null;
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        speechRecognitionRef.current = null;
+        messageInputRef.current?.focus();
+      };
+
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+    };
+
+    try {
+      startRecognition(false);
+    } catch {
+      setIsListening(false);
+      speechRecognitionRef.current = null;
+      showToast?.('Could not start voice recognition.', 'error');
+    }
+  };
+
   const getChatDetails = useCallback((chat) => {
     if (!chat) return { name: 'Chat', isOnline: false, subtitle: '', avatarInitials: 'CH', partner: null };
+
+    if (chat.isAiChat) {
+      return {
+        name: 'MailChat AI',
+        isOnline: true,
+        subtitle: '',
+        avatarInitials: 'AI',
+        isGroup: false,
+        isAiChat: true,
+        partner: null
+      };
+    }
 
     if (chat.isGroupChat) {
       return {
@@ -628,10 +860,29 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   }, [user, token, currentUserId, loadChats, loadContactsData, showToast]);
 
   const activeChatId = (activeChat?._id || activeChat?.id)?.toString();
+  const isCurrentAiChat = Boolean(activeChat?.isAiChat || activeChatId === MAILCHAT_AI_CHAT_ID);
+
+  useEffect(() => {
+    if (!isCurrentAiChat) {
+      stopVoiceRecognition();
+    }
+  }, [isCurrentAiChat, stopVoiceRecognition]);
 
   useEffect(() => {
     if (!activeChatId || !token) {
       setMessages([]);
+      return;
+    }
+
+    if (activeChatId === MAILCHAT_AI_CHAT_ID) {
+      setMessages(aiMessages);
+      setTypingUsers(new Set());
+      setAttachments([]);
+      setReplyingTo(null);
+      setEditingMessage(null);
+      setShowEmojiPicker(false);
+      setLoadingMessages(false);
+      setTimeout(() => scrollToBottom('auto'), 50);
       return;
     }
 
@@ -679,6 +930,13 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       socket.emit('leave_chat', activeChatId);
     };
   }, [activeChatId, token]);
+
+  useEffect(() => {
+    if (isCurrentAiChat) {
+      setMessages(aiMessages);
+      setTimeout(() => scrollToBottom('auto'), 30);
+    }
+  }, [isCurrentAiChat, aiMessages]);
 
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
@@ -769,8 +1027,78 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     )
   );
 
+  const sendAiQuery = (rawText) => {
+    const trimmed = rawText.trim();
+    if (!trimmed || aiTyping) return;
+
+    const now = new Date().toISOString();
+    const userMsg = {
+      _id: `ai-user-${Date.now()}`,
+      id: `ai-user-${Date.now()}`,
+      sender: {
+        _id: currentUserId,
+        id: currentUserId,
+        name: user?.name || 'You',
+        email: user?.email || '',
+        avatar: user?.avatar || '',
+        role: user?.role || 'user'
+      },
+      content: trimmed,
+      readBy: [currentUserId],
+      deliveredTo: [currentUserId],
+      reactions: [],
+      createdAt: now
+    };
+
+    setAiMessages((prev) => [...prev, userMsg]);
+    setMessageInput('');
+    setShowEmojiPicker(false);
+    setAiTyping(true);
+
+    const reply = getChatbotReply(trimmed);
+    aiTypingTimerRef.current = setTimeout(() => {
+      const botMsg = {
+        _id: `ai-bot-${Date.now()}`,
+        id: `ai-bot-${Date.now()}`,
+        sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+        content: reply.text,
+        readBy: [],
+        deliveredTo: [],
+        reactions: [],
+        createdAt: new Date().toISOString()
+      };
+      setAiMessages((prev) => [...prev, botMsg]);
+      setAiTyping(false);
+    }, 260);
+  };
+
+  const handleResetAiChat = () => {
+    if (aiTypingTimerRef.current) {
+      clearTimeout(aiTypingTimerRef.current);
+    }
+    setAiTyping(false);
+    setAiMessages([
+      {
+        _id: 'ai-welcome',
+        id: 'ai-welcome',
+        sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+        content:
+          'Hi! I am MailChat AI. Pick a suggested question below or type your own!',
+        readBy: [],
+        deliveredTo: [],
+        reactions: [],
+        createdAt: new Date().toISOString()
+      }
+    ]);
+    setShowAiSuggestions(true);
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
+    if (isCurrentAiChat) {
+      sendAiQuery(messageInput);
+      return;
+    }
     if (isCurrentChatBlocked) {
       showToast?.('Cannot send messages to a blocked user', 'error');
       return;
@@ -1232,13 +1560,28 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     activeChat?.isGroupChat &&
     (activeChat.groupAdmin?._id || activeChat.groupAdmin)?.toString() === currentUserId?.toString();
 
-  const filteredChats = chats.filter((c) => {
-    const details = getChatDetails(c);
-    const matchesSearch = details.name.toLowerCase().includes(searchQuery.toLowerCase());
-    if (chatTab === 'direct') return matchesSearch && !c.isGroupChat;
-    if (chatTab === 'groups') return matchesSearch && c.isGroupChat;
-    return matchesSearch;
-  });
+  const latestAiMessage = aiMessages[aiMessages.length - 1] || null;
+  const mailchatAiChat = {
+    _id: MAILCHAT_AI_CHAT_ID,
+    id: MAILCHAT_AI_CHAT_ID,
+    isAiChat: true,
+    isGroupChat: false,
+    chatName: 'MailChat AI',
+    unreadCount: 0,
+    updatedAt: latestAiMessage?.createdAt || new Date().toISOString(),
+    latestMessage: latestAiMessage
+  };
+
+  const filteredChats = [
+    ...('mailchat ai'.includes(searchQuery.toLowerCase()) ? [mailchatAiChat] : []),
+    ...chats.filter((c) => {
+      const details = getChatDetails(c);
+      const matchesSearch = details.name.toLowerCase().includes(searchQuery.toLowerCase());
+      if (chatTab === 'direct') return matchesSearch && !c.isGroupChat;
+      if (chatTab === 'groups') return matchesSearch && c.isGroupChat;
+      return matchesSearch;
+    })
+  ];
 
   const displayedEmojis = EMOJI_CATEGORIES.find((c) => c.name === selectedEmojiCat)
     ?.emojis.filter((e) => (emojiSearch ? e.includes(emojiSearch) : true)) || [];
@@ -1401,9 +1744,31 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                   const details = getChatDetails(chat);
                   const isActive = (activeChat?._id || activeChat?.id) === (chat._id || chat.id);
                   const lastMsg = chat.latestMessage;
-                  const lastTime = chat.updatedAt
-                    ? new Date(chat.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                    : '';
+                  const lastTime = formatChatListTimestamp(lastMsg?.createdAt || chat.updatedAt);
+
+                  const lastSenderId = (lastMsg?.sender?._id || lastMsg?.sender?.id || lastMsg?.sender)?.toString();
+                  const isLastMsgMine = Boolean(
+                    lastMsg && !lastMsg.isDeleted && lastSenderId && lastSenderId === currentUserId?.toString()
+                  );
+                  let lastDeliveryStatus = null;
+                  if (isLastMsgMine) {
+                    lastDeliveryStatus = 'sent';
+                    if (chat.isAiChat) {
+                      lastDeliveryStatus = 'read';
+                    } else if (chat.isGroupChat) {
+                      if (lastMsg.readBy?.length > 1) lastDeliveryStatus = 'read';
+                      else if (lastMsg.deliveredTo?.length > 1) lastDeliveryStatus = 'delivered';
+                    } else {
+                      const pid = details.partner
+                        ? (details.partner._id || details.partner.id || details.partner).toString()
+                        : null;
+                      if (pid && lastMsg.readBy?.some((u) => (u._id || u.id || u).toString() === pid)) {
+                        lastDeliveryStatus = 'read';
+                      } else if (pid && lastMsg.deliveredTo?.some((u) => (u._id || u.id || u).toString() === pid)) {
+                        lastDeliveryStatus = 'delivered';
+                      }
+                    }
+                  }
 
                   return (
                     <button
@@ -1420,12 +1785,20 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                     >
                       <div className="relative shrink-0 mt-0.5">
                         <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${chat.isGroupChat
-                            ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
-                            : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${chat.isAiChat
+                            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs'
+                            : chat.isGroupChat
+                              ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
+                              : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
                             }`}
                         >
-                          {chat.isGroupChat ? <Users className="w-5 h-5" /> : details.avatarInitials}
+                          {chat.isAiChat ? (
+                            <Bot className="w-5 h-5" />
+                          ) : chat.isGroupChat ? (
+                            <Users className="w-5 h-5" />
+                          ) : (
+                            details.avatarInitials
+                          )}
                         </div>
                         {!chat.isGroupChat && (
                           <span
@@ -1437,20 +1810,48 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1 mb-0.5">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {details.name}
+                          <span className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                            <span className="truncate">{details.name}</span>
+                            {chat.isAiChat && (
+                              <span className="px-1.5 py-0.2 rounded-md bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
+                                AI
+                              </span>
+                            )}
                           </span>
                           <span className="text-[10px] text-slate-400 shrink-0 font-medium">{lastTime}</span>
                         </div>
                         <div className="flex items-center justify-between gap-1">
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {lastMsg?.isDeleted
-                              ? 'Message was deleted'
-                              : lastMsg?.content
-                                ? lastMsg.content
-                                : lastMsg?.attachments?.length
-                                  ? `📎 Media (${lastMsg.attachments.length})`
-                                  : 'No messages yet'}
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1 min-w-0">
+                            {lastDeliveryStatus === 'read' && (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 shrink-0 text-sky-400"
+                                strokeWidth={2.5}
+                                title="Read"
+                              />
+                            )}
+                            {lastDeliveryStatus === 'delivered' && (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 shrink-0 text-slate-400"
+                                strokeWidth={2.5}
+                                title="Delivered"
+                              />
+                            )}
+                            {lastDeliveryStatus === 'sent' && (
+                              <Check
+                                className="w-3.5 h-3.5 shrink-0 text-slate-400"
+                                strokeWidth={2.5}
+                                title="Sent"
+                              />
+                            )}
+                            <span className="truncate">
+                              {lastMsg?.isDeleted
+                                ? 'Message was deleted'
+                                : lastMsg?.content
+                                  ? lastMsg.content
+                                  : lastMsg?.attachments?.length
+                                    ? `📎 Media (${lastMsg.attachments.length})`
+                                    : 'No messages yet'}
+                            </span>
                           </p>
                           {chat.unreadCount > 0 && (
                             <span className="px-1.5 py-0.2 bg-blue-600 text-white font-extrabold text-[10px] rounded-full shrink-0">
@@ -1615,12 +2016,20 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
                 <div className="relative shrink-0">
                   <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm ${activeChat.isGroupChat
-                      ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
-                      : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm ${isCurrentAiChat
+                      ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs'
+                      : activeChat.isGroupChat
+                        ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
+                        : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
                       }`}
                   >
-                    {activeChat.isGroupChat ? <Users className="w-5 h-5" /> : activeChatDetails.avatarInitials}
+                    {isCurrentAiChat ? (
+                      <Bot className="w-5 h-5" />
+                    ) : activeChat.isGroupChat ? (
+                      <Users className="w-5 h-5" />
+                    ) : (
+                      activeChatDetails.avatarInitials
+                    )}
                   </div>
                   {!activeChat.isGroupChat && (
                     <span
@@ -1631,8 +2040,8 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </div>
 
                 <div className="min-w-0">
-                  <div className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
-                    {activeChatDetails.name}
+                  <div className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                    <span className="truncate">{activeChatDetails.name}</span>
                   </div>
                   <div className={`text-xs truncate font-medium ${!activeChat.isGroupChat && activeChatDetails.isOnline
                     ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
@@ -1645,141 +2054,154 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={startingMeet || isCurrentChatBlocked}
-                  onClick={async () => {
-                    if (!activeChat?._id || !token || startingMeet) return;
-                    setStartingMeet(true);
-                    try {
-                      const title = activeChat.isGroupChat
-                        ? `${activeChat.chatName || 'Group'} Meet`
-                        : `${user?.name || 'MailChat'} & ${activeChatDetails.name} Meet`;
-                      const created = await createMeeting(token, { title });
-                      const code = created.meeting?.meetingCode;
-                      if (code) {
-                        const meetingUrl = `${window.location.origin}/meet/${code}`;
-                        const shared = await shareMeetingToChats(token, code, {
-                          chatIds: [activeChat._id],
-                          meetingUrl
-                        });
-                        if (shared.messages?.[0]) {
-                          setMessages((prev) => [...prev, shared.messages[0]]);
-                          setChats((prev) =>
-                            prev.map((c) =>
-                              c._id === activeChat._id ? { ...c, latestMessage: shared.messages[0] } : c
-                            )
-                          );
-                        }
-                        if (showToast) showToast('Meet link shared! Joining meeting...', 'success');
-                        navigate(`/meet/${code}`);
-                      }
-                    } catch (err) {
-                      if (showToast) showToast(err.message || 'Failed to start Meet', 'error');
-                    } finally {
-                      setStartingMeet(false);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                  title="Start & share Google Meet in this chat"
-                >
-                  {startingMeet ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Video className="w-3.5 h-3.5" />
-                  )}
-                  <span className="hidden sm:inline">Meet</span>
-                </button>
-
-                {activeChat.isGroupChat ? (
+              {isCurrentAiChat ? (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setNewGroupName(activeChat.chatName || '');
-                      setIsEditingName(false);
-                      setAddingMemberUserId('');
-                      loadAllUsersForGroup('');
-                      setShowGroupInfoModal(true);
-                    }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer flex items-center gap-1.5"
+                    onClick={handleResetAiChat}
+                    title="Reset MailChat AI conversation"
+                    className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
-                    <Info className="w-4 h-4 text-purple-600" />
-                    <span className="hidden sm:inline">Group Info</span>
+                    <RotateCcw className="w-4 h-4" />
                   </button>
-                ) : (
-                  <div className="relative chat-header-menu-container">
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={startingMeet || isCurrentChatBlocked}
+                    onClick={async () => {
+                      if (!activeChat?._id || !token || startingMeet) return;
+                      setStartingMeet(true);
+                      try {
+                        const title = activeChat.isGroupChat
+                          ? `${activeChat.chatName || 'Group'} Meet`
+                          : `${user?.name || 'MailChat'} & ${activeChatDetails.name} Meet`;
+                        const created = await createMeeting(token, { title });
+                        const code = created.meeting?.meetingCode;
+                        if (code) {
+                          const meetingUrl = `${window.location.origin}/meet/${code}`;
+                          const shared = await shareMeetingToChats(token, code, {
+                            chatIds: [activeChat._id],
+                            meetingUrl
+                          });
+                          if (shared.messages?.[0]) {
+                            setMessages((prev) => [...prev, shared.messages[0]]);
+                            setChats((prev) =>
+                              prev.map((c) =>
+                                c._id === activeChat._id ? { ...c, latestMessage: shared.messages[0] } : c
+                              )
+                            );
+                          }
+                          if (showToast) showToast('Meet link shared! Joining meeting...', 'success');
+                          navigate(`/meet/${code}`);
+                        }
+                      } catch (err) {
+                        if (showToast) showToast(err.message || 'Failed to start Meet', 'error');
+                      } finally {
+                        setStartingMeet(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    title="Start & share Google Meet in this chat"
+                  >
+                    {startingMeet ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Video className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">Meet</span>
+                  </button>
+
+                  {activeChat.isGroupChat ? (
                     <button
                       type="button"
-                      onClick={() => setChatHeaderMenuOpen(!chatHeaderMenuOpen)}
-                      className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setNewGroupName(activeChat.chatName || '');
+                        setIsEditingName(false);
+                        setAddingMemberUserId('');
+                        loadAllUsersForGroup('');
+                        setShowGroupInfoModal(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer flex items-center gap-1.5"
                     >
-                      <MoreVertical className="w-4 h-4" />
+                      <Info className="w-4 h-4 text-purple-600" />
+                      <span className="hidden sm:inline">Group Info</span>
                     </button>
+                  ) : (
+                    <div className="relative chat-header-menu-container">
+                      <button
+                        type="button"
+                        onClick={() => setChatHeaderMenuOpen(!chatHeaderMenuOpen)}
+                        className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <MoreVertical className="w-4 h-4" />
+                      </button>
 
-                    {chatHeaderMenuOpen && partnerUser && (
-                      <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1 animate-in fade-in zoom-in-95">
-                        {isPartnerSaved ? (
+                      {chatHeaderMenuOpen && partnerUser && (
+                        <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1 animate-in fade-in zoom-in-95">
+                          {isPartnerSaved ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleRemoveContact(partnerUser._id || partnerUser.id);
+                                setChatHeaderMenuOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                            >
+                              <UserMinus className="w-4 h-4 text-slate-500" />
+                              <span>Remove from Contacts</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleAddContact(partnerUser._id || partnerUser.id);
+                                setChatHeaderMenuOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                            >
+                              <UserPlus className="w-4 h-4 text-blue-600" />
+                              <span>Add to Contacts</span>
+                            </button>
+                          )}
+
+                          {isCurrentChatBlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => handleUnblockUser(partnerUser._id || partnerUser.id)}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 flex items-center gap-2 cursor-pointer"
+                            >
+                              <UserCheck className="w-4 h-4" />
+                              <span>Unblock User</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleBlockUser(partnerUser._id || partnerUser.id)}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 flex items-center gap-2 cursor-pointer"
+                            >
+                              <UserX className="w-4 h-4" />
+                              <span>Block User</span>
+                            </button>
+                          )}
+
+                          <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
                           <button
                             type="button"
-                            onClick={() => {
-                              handleRemoveContact(partnerUser._id || partnerUser.id);
-                              setChatHeaderMenuOpen(false);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                            onClick={() => handleOpenReportModal(partnerUser)}
+                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center gap-2 cursor-pointer"
                           >
-                            <UserMinus className="w-4 h-4 text-slate-500" />
-                            <span>Remove from Contacts</span>
+                            <AlertTriangle className="w-4 h-4 text-amber-600" />
+                            <span>Report Account</span>
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleAddContact(partnerUser._id || partnerUser.id);
-                              setChatHeaderMenuOpen(false);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
-                          >
-                            <UserPlus className="w-4 h-4 text-blue-600" />
-                            <span>Add to Contacts</span>
-                          </button>
-                        )}
-
-                        {isCurrentChatBlocked ? (
-                          <button
-                            type="button"
-                            onClick={() => handleUnblockUser(partnerUser._id || partnerUser.id)}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 flex items-center gap-2 cursor-pointer"
-                          >
-                            <UserCheck className="w-4 h-4" />
-                            <span>Unblock User</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleBlockUser(partnerUser._id || partnerUser.id)}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 flex items-center gap-2 cursor-pointer"
-                          >
-                            <UserX className="w-4 h-4" />
-                            <span>Block User</span>
-                          </button>
-                        )}
-
-                        <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReportModal(partnerUser)}
-                          className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center gap-2 cursor-pointer"
-                        >
-                          <AlertTriangle className="w-4 h-4 text-amber-600" />
-                          <span>Report Account</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {isCurrentChatBlocked && (
@@ -1817,8 +2239,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                   </div>
                 </div>
               ) : (
-                messages.map((m) => {
+                messages.map((m, idx) => {
                   const msgId = m._id || m.id;
+                  const currentDateKey = getLocalDateKey(m.createdAt);
+                  const prevDateKey = idx > 0 ? getLocalDateKey(messages[idx - 1]?.createdAt) : '';
+                  const showDateSeparator = Boolean(currentDateKey && currentDateKey !== prevDateKey);
+                  const dateLabel = showDateSeparator ? formatChatDateLabel(m.createdAt) : '';
                   const senderId = (m.sender?._id || m.sender?.id || m.sender)?.toString();
                   const isMe = senderId === currentUserId?.toString();
                   const senderName = isMe ? 'You' : m.sender?.name || 'Teammate';
@@ -1833,7 +2259,9 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
                   let deliveryStatus = 'sent';
                   if (isMe) {
-                    if (activeChat.isGroupChat) {
+                    if (isCurrentAiChat) {
+                      deliveryStatus = 'read';
+                    } else if (activeChat.isGroupChat) {
                       if (m.readBy?.length > 1) deliveryStatus = 'read';
                       else if (m.deliveredTo?.length > 1) deliveryStatus = 'delivered';
                     } else {
@@ -1847,11 +2275,18 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                   }
 
                   return (
-                    <div
-                      key={msgId}
-                      id={`msg-${msgId}`}
-                      className={`flex gap-2.5 relative group ${isMe ? 'flex-row-reverse' : 'flex-row'}`}
-                    >
+                    <Fragment key={msgId}>
+                      {showDateSeparator && dateLabel && (
+                        <div className="flex justify-center my-2">
+                          <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-slate-200/80 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 shadow-xs">
+                            {dateLabel}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        id={`msg-${msgId}`}
+                        className={`flex gap-2.5 relative group ${isMe ? 'flex-row-reverse' : 'flex-row'}`}
+                      >
                       {!isMe && (
                         <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs bg-slate-600 dark:bg-slate-700">
                           {senderName.slice(0, 2).toUpperCase()}
@@ -1859,7 +2294,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                       )}
 
                       <div className={`max-w-[85%] sm:max-w-md md:max-w-lg relative ${isMe ? 'items-end text-right' : 'items-start text-left'}`}>
-                        {!m.isDeleted && (
+                        {!m.isDeleted && !isCurrentAiChat && (
                           <div
                             className={`absolute -top-3.5 ${isMe ? 'right-0' : 'left-0'
                               } hidden group-hover:flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md z-20 backdrop-blur-sm`}
@@ -2117,75 +2552,84 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700/80 rounded-tl-xs'
                                 }`}
                             >
-                              <div>{m.content}</div>
-
                               {(() => {
+                                const rawContent = (m.content || '').trim();
                                 const invite = m.meetingInvite?.meetingCode
                                   ? m.meetingInvite
                                   : (() => {
-                                      const match = (m.content || '').match(/\/meet\/([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)/i);
-                                      if (!match) return null;
-                                      return {
-                                        meetingCode: match[1].toLowerCase(),
-                                        title: 'MailChat Video Meet',
-                                        hostName: m.sender?.name || 'Participant',
-                                        meetingUrl: `${window.location.origin}/meet/${match[1].toLowerCase()}`
-                                      };
-                                    })();
-                                if (!invite) return null;
-                                const joinUrl = `/meet/${invite.meetingCode}`;
-                                const fullUrl = `${window.location.origin}${joinUrl}`;
+                                    const match = rawContent.match(/\/meet\/([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)/i);
+                                    if (!match) return null;
+                                    return {
+                                      meetingCode: match[1].toLowerCase(),
+                                      title: 'MailChat Video Meet',
+                                      hostName: m.sender?.name || 'Participant',
+                                      meetingUrl: `${window.location.origin}/meet/${match[1].toLowerCase()}`
+                                    };
+                                  })();
+
+                                const isAutoInviteText = Boolean(
+                                  invite &&
+                                  (/^(?:📹\s*)?Join MailChat Meet:/i.test(rawContent) ||
+                                    /^https?:\/\/\S+\/meet\/[a-z0-9-]+$/i.test(rawContent))
+                                );
+
+                                const joinUrl = invite ? `/meet/${invite.meetingCode}` : '';
+                                const fullUrl = invite ? `${window.location.origin}${joinUrl}` : '';
+
                                 return (
-                                  <div
-                                    className={`mt-2.5 p-3 rounded-xl border ${
-                                      isMe
-                                        ? 'bg-emerald-700/60 border-emerald-400/40 text-white'
-                                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2.5 mb-2">
-                                      <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                                        <Video className="w-4 h-4" />
-                                      </div>
-                                      <div className="min-w-0 flex-1">
-                                        <div className="text-xs font-extrabold truncate">
-                                          {invite.title || 'MailChat Meet'}
-                                        </div>
-                                        <div
-                                          className={`text-[11px] font-mono ${
-                                            isMe ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
+                                  <>
+                                    {!isAutoInviteText && <div>{m.content}</div>}
+
+                                    {invite && (
+                                      <div
+                                        className={`${!isAutoInviteText ? 'mt-2.5' : ''} p-3 rounded-xl border min-w-[230px] sm:min-w-[260px] ${isMe
+                                          ? 'bg-emerald-700/60 border-emerald-400/40 text-white'
+                                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white shadow-xs'
                                           }`}
-                                        >
-                                          Code: {invite.meetingCode}
+                                      >
+                                        <div className="flex items-center gap-2.5 mb-2.5">
+                                          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                            <Video className="w-4.5 h-4.5" />
+                                          </div>
+                                          <div className="min-w-0 flex-1">
+                                            <div className="text-xs sm:text-sm font-extrabold truncate leading-tight">
+                                              {invite.title || 'MailChat Meet'}
+                                            </div>
+                                            <div
+                                              className={`text-[11px] font-mono mt-0.5 ${isMe ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
+                                                }`}
+                                            >
+                                              Code: {invite.meetingCode}
+                                            </div>
+                                          </div>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() => navigate(joinUrl)}
+                                            className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                          >
+                                            <ExternalLink className="w-3.5 h-3.5" />
+                                            <span>Join Meet</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(fullUrl);
+                                              if (showToast) showToast('Meet link copied!', 'success');
+                                            }}
+                                            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${isMe
+                                              ? 'border-emerald-400/40 hover:bg-emerald-600 text-white'
+                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                              }`}
+                                            title="Copy Meet link"
+                                          >
+                                            <Copy className="w-3.5 h-3.5" />
+                                          </button>
                                         </div>
                                       </div>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => navigate(joinUrl)}
-                                        className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                                      >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                        <span>Join Meet</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          navigator.clipboard?.writeText(fullUrl);
-                                          if (showToast) showToast('Meet link copied!', 'success');
-                                        }}
-                                        className={`p-1.5 rounded-lg border cursor-pointer ${
-                                          isMe
-                                            ? 'border-emerald-400/40 hover:bg-emerald-600 text-white'
-                                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                        }`}
-                                        title="Copy Meet link"
-                                      >
-                                        <Copy className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
+                                    )}
+                                  </>
                                 );
                               })()}
 
@@ -2239,6 +2683,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                         )}
                       </div>
                     </div>
+                    </Fragment>
                   );
                 })
               )}
@@ -2254,8 +2699,51 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </div>
               )}
 
+              {isCurrentAiChat && aiTyping && (
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 italic py-1">
+                  <div className="flex gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:0.2s]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:0.4s]" />
+                  </div>
+                  <span>MailChat AI is thinking...</span>
+                </div>
+              )}
+
               <div ref={messagesEndRef} />
             </div>
+
+            {isCurrentAiChat && (
+              <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 px-3 sm:px-4 py-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowAiSuggestions((prev) => !prev)}
+                  className="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 py-0.5 cursor-pointer"
+                >
+                  <span>Suggested Questions ({HARDCODED_QA.length})</span>
+                  {showAiSuggestions ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                {showAiSuggestions && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                    {HARDCODED_QA.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={aiTyping}
+                        onClick={() => sendAiQuery(item.question)}
+                        className="text-left text-[11px] px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:border-blue-400 dark:hover:text-blue-400 transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        {item.question}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 shrink-0 relative">
               {showEmojiPicker && (
@@ -2418,76 +2906,103 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
                 <div className="px-3 py-2 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                    <button
-                      type="button"
-                      disabled={isCurrentChatBlocked}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
-                      title="Attach file"
-                    >
-                      <Paperclip className="w-4.5 h-4.5" />
-                    </button>
+                    {isCurrentAiChat ? (
+                      <button
+                        type="button"
+                        disabled={aiTyping}
+                        onClick={handleToggleVoiceRecognition}
+                        className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 ${isListening
+                          ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 animate-pulse'
+                          : 'hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800'
+                          }`}
+                        title={isListening ? 'Stop voice recognition' : 'Voice recognition'}
+                      >
+                        {isListening ? (
+                          <>
+                            <MicOff className="w-4 h-4" />
+                            <span>Listening...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="w-4 h-4" />
+                            <span className="hidden sm:inline">Voice</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isCurrentChatBlocked}
+                          onClick={() => fileInputRef.current?.click()}
+                          className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
+                          title="Attach file"
+                        >
+                          <Paperclip className="w-4.5 h-4.5" />
+                        </button>
 
-                    <button
-                      type="button"
-                      disabled={isCurrentChatBlocked}
-                      onClick={() => imageInputRef.current?.click()}
-                      className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
-                      title="Upload Photo / Video"
-                    >
-                      <ImageIcon className="w-4.5 h-4.5" />
-                    </button>
+                        <button
+                          type="button"
+                          disabled={isCurrentChatBlocked}
+                          onClick={() => imageInputRef.current?.click()}
+                          className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
+                          title="Upload Photo / Video"
+                        >
+                          <ImageIcon className="w-4.5 h-4.5" />
+                        </button>
 
-                    <button
-                      type="button"
-                      disabled={isCurrentChatBlocked}
-                      onClick={() => setShowEmojiPicker((prev) => !prev)}
-                      className={`p-1.5 rounded-lg hover:text-amber-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40 ${showEmojiPicker ? 'text-amber-500 bg-slate-200 dark:bg-slate-800' : ''
-                        }`}
-                      title="Emoji Picker"
-                    >
-                      <Smile className="w-4.5 h-4.5" />
-                    </button>
+                        <button
+                          type="button"
+                          disabled={isCurrentChatBlocked}
+                          onClick={() => setShowEmojiPicker((prev) => !prev)}
+                          className={`p-1.5 rounded-lg hover:text-amber-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40 ${showEmojiPicker ? 'text-amber-500 bg-slate-200 dark:bg-slate-800' : ''
+                            }`}
+                          title="Emoji Picker"
+                        >
+                          <Smile className="w-4.5 h-4.5" />
+                        </button>
 
-                    <button
-                      type="button"
-                      disabled={isCurrentChatBlocked || startingMeet}
-                      onClick={async () => {
-                        if (!activeChat?._id || !token || startingMeet) return;
-                        setStartingMeet(true);
-                        try {
-                          const title = activeChat.isGroupChat
-                            ? `${activeChat.chatName || 'Group'} Meet`
-                            : `${user?.name || 'MailChat'} & ${activeChatDetails.name} Meet`;
-                          const created = await createMeeting(token, { title });
-                          const code = created.meeting?.meetingCode;
-                          if (code) {
-                            const meetingUrl = `${window.location.origin}/meet/${code}`;
-                            const shared = await shareMeetingToChats(token, code, {
-                              chatIds: [activeChat._id],
-                              meetingUrl
-                            });
-                            if (shared.messages?.[0]) {
-                              setMessages((prev) => [...prev, shared.messages[0]]);
-                              setChats((prev) =>
-                                prev.map((c) =>
-                                  c._id === activeChat._id ? { ...c, latestMessage: shared.messages[0] } : c
-                                )
-                              );
+                        <button
+                          type="button"
+                          disabled={isCurrentChatBlocked || startingMeet}
+                          onClick={async () => {
+                            if (!activeChat?._id || !token || startingMeet) return;
+                            setStartingMeet(true);
+                            try {
+                              const title = activeChat.isGroupChat
+                                ? `${activeChat.chatName || 'Group'} Meet`
+                                : `${user?.name || 'MailChat'} & ${activeChatDetails.name} Meet`;
+                              const created = await createMeeting(token, { title });
+                              const code = created.meeting?.meetingCode;
+                              if (code) {
+                                const meetingUrl = `${window.location.origin}/meet/${code}`;
+                                const shared = await shareMeetingToChats(token, code, {
+                                  chatIds: [activeChat._id],
+                                  meetingUrl
+                                });
+                                if (shared.messages?.[0]) {
+                                  setMessages((prev) => [...prev, shared.messages[0]]);
+                                  setChats((prev) =>
+                                    prev.map((c) =>
+                                      c._id === activeChat._id ? { ...c, latestMessage: shared.messages[0] } : c
+                                    )
+                                  );
+                                }
+                                if (showToast) showToast('Meet invite sent to chat!', 'success');
+                              }
+                            } catch (err) {
+                              if (showToast) showToast(err.message || 'Failed to create Meet link', 'error');
+                            } finally {
+                              setStartingMeet(false);
                             }
-                            if (showToast) showToast('Meet invite sent to chat!', 'success');
-                          }
-                        } catch (err) {
-                          if (showToast) showToast(err.message || 'Failed to create Meet link', 'error');
-                        } finally {
-                          setStartingMeet(false);
-                        }
-                      }}
-                      className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
-                      title="Send Google Meet Invite Link"
-                    >
-                      <Video className="w-4.5 h-4.5" />
-                    </button>
+                          }}
+                          className="p-1.5 rounded-lg hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors disabled:opacity-40"
+                          title="Send Google Meet Invite Link"
+                        >
+                          <Video className="w-4.5 h-4.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3">

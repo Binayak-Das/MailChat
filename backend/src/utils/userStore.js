@@ -243,17 +243,13 @@ export async function upsertUser(uid, data, idToken = null) {
 
   try {
     const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, idToken);
-    const res = await fetch(url, {
+    await fetch(url, {
       method: 'PATCH',
       headers: buildHeaders(idToken),
       body: JSON.stringify({ fields })
     });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error(`[userStore] Firestore PATCH failed (${res.status}):`, errText);
-    }
-  } catch (err) {
-    console.error('[userStore] Firestore PATCH error:', err?.message || err);
+  } catch {
+    // Ignore Firestore sync errors silently
   }
 
   return merged;

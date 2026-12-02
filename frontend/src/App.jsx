@@ -8,7 +8,6 @@ import TermsPage from './pages/TermsPage';
 import PrivacyPage from './pages/PrivacyPage';
 import CookiePolicyPage from './pages/CookiePolicyPage';
 import CookieBanner from './components/landing/CookieBanner';
-import AIChatbot from './components/chatbot/AIChatbot';
 import { getCurrentUser } from './services/api';
 import { disconnectSocket } from './services/socket';
 import { cookieStorage } from './services/storage';
@@ -239,7 +238,6 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
-      <AIChatbot />
       <CookieBanner />
     </>
   );
