@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { cookieStorage } from '../../services/storage';
+import UserAvatar from '../common/UserAvatar';
 import {
   Inbox,
   Star,
@@ -1281,13 +1282,14 @@ ${emailToForward.body || ''}`;
                             className="p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-2xl select-none"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className={`w-8 h-8 rounded-xl font-bold flex items-center justify-center text-xs shrink-0 ${
+                              <UserAvatar
+                                src={isMe ? user?.avatar : msg.senderAvatar}
+                                name={msg.sender}
+                                fallback="U"
+                                className={`w-8 h-8 rounded-xl text-xs ${
                                   isMe ? 'bg-blue-600 text-white' : 'bg-indigo-600 text-white'
                                 }`}
-                              >
-                                {(msg.sender || 'U').slice(0, 2).toUpperCase()}
-                              </div>
+                              />
                               <div className="min-w-0">
                                 <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
                                   <span>{isMe ? 'You' : msg.sender}</span>
@@ -1320,13 +1322,14 @@ ${emailToForward.body || ''}`;
                           <div className="p-4 sm:p-5 sm:px-6">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
                               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                                <div
-                                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-bold flex items-center justify-center text-xs sm:text-sm shadow-xs shrink-0 ${
+                                <UserAvatar
+                                  src={isMe ? user?.avatar : msg.senderAvatar}
+                                  name={msg.sender}
+                                  fallback="U"
+                                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-xs sm:text-sm shadow-xs ${
                                     isMe ? 'bg-blue-600 text-white' : 'bg-indigo-600 text-white'
                                   }`}
-                                >
-                                  {(msg.sender || 'U').slice(0, 2).toUpperCase()}
-                                </div>
+                                />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                                     <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">

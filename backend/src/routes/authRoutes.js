@@ -11,6 +11,8 @@ import {
   getPresenceStatus,
   getMe,
   updateProfile,
+  uploadAvatar,
+  removeAvatar,
   getAllUsers,
   updateUserRole,
   forgotPassword,
@@ -32,6 +34,8 @@ router.post('/reset-password', resetPassword);
 
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
+router.post('/profile/avatar', protect, uploadAvatar);
+router.delete('/profile/avatar', protect, removeAvatar);
 
 router.get('/2fa/status', protect, get2faStatus);
 router.post('/2fa/send-setup-otp', protect, send2faSetupOtp);

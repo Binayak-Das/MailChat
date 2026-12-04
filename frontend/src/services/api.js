@@ -93,6 +93,38 @@ export async function updateProfile(token, { name, avatar }) {
   return data;
 }
 
+export async function uploadProfileAvatar(token, image) {
+  const response = await fetch(`${API_BASE_URL}/auth/profile/avatar`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ image })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to upload profile picture');
+  }
+  return data;
+}
+
+export async function removeProfileAvatar(token) {
+  const response = await fetch(`${API_BASE_URL}/auth/profile/avatar`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to remove profile picture');
+  }
+  return data;
+}
+
 export async function getAllUsers(token) {
   const response = await fetch(`${API_BASE_URL}/auth/users`, {
     method: 'GET',

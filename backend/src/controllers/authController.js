@@ -5,6 +5,7 @@ import Otp from '../models/Otp.js';
 import { sendPasswordResetOtpEmail, sendTwoFactorOtpEmail } from '../utils/emailService.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
 import { verifyFirebaseIdToken } from '../utils/firebaseAuth.js';
+import cloudinary from '../config/cloudinary.js';
 import {
   formatUser,
   getUserById,
@@ -561,7 +562,7 @@ export const getPresenceStatus = async (req, res) => {
       const isOnline = verifiedOnlineUserIds.includes(uid);
       userStatuses[uid] = {
         isOnline,
-        lastSeen: isOnline ? new Date() : (u.lastSeen || u.updatedAt || new Date())
+        lastSeen: isOnline ? new Date().toISOString() : (u.lastSeen || u.updatedAt || u.createdAt || null)
       };
     }
 
@@ -648,6 +649,159 @@ export const updateProfile = async (req, res) => {
   }
 };
 
+const extractCloudinaryPublicId = (avatarUrl) => {
+  if (!avatarUrl || typeof avatarUrl !== 'string') return '';
+  try {
+    const parsed = new URL(avatarUrl);
+    if (!parsed.hostname.includes('res.cloudinary.com')) return '';
+    const uploadMarker = '/upload/';
+    const idx = parsed.pathname.indexOf(uploadMarker);
+    if (idx === -1) return '';
+    let rest = parsed.pathname.slice(idx + uploadMarker.length);
+    const segments = rest.split('/').filter(Boolean);
+    const versionIdx = segments.findIndex((seg) => /^v\d+$/.test(seg));
+    const publicIdSegments = versionIdx !== -1 ? segments.slice(versionIdx + 1) : segments;
+    if (publicIdSegments.length === 0) return '';
+    const joined = decodeURIComponent(publicIdSegments.join('/'));
+    return joined.replace(/\.[^/.]+$/, '');
+  } catch {
+    return '';
+  }
+};
+
+const destroyCloudinaryAvatar = async (user) => {
+  const publicId = user?.avatarPublicId || extractCloudinaryPublicId(user?.avatar);
+  if (!publicId) return null;
+
+  const result = await cloudinary.uploader.destroy(publicId, {
+    resource_type: 'image',
+    invalidate: true
+  });
+
+  if (result?.result && result.result !== 'ok' && result.result !== 'not found') {
+    throw new Error(`Cloudinary failed to delete asset (${result.result})`);
+  }
+
+  return result;
+};
+
+export const uploadAvatar = async (req, res) => {
+  try {
+    const { image } = req.body || {};
+
+    if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid image file'
+      });
+    }
+
+    const mimeMatch = image.match(/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i);
+    if (!mimeMatch) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported image format. Please use JPG, PNG, WebP, or GIF.'
+      });
+    }
+
+    const base64Data = image.split(',')[1] || '';
+    const approxBytes = (base64Data.length * 3) / 4;
+    if (approxBytes > 10 * 1024 * 1024) {
+      return res.status(400).json({
+        success: false,
+        message: 'Image size must be 10MB or smaller'
+      });
+    }
+
+    const existingUser = await getUserById(req.user._id, req.firebaseToken);
+    if (!existingUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found'
+      });
+    }
+
+    const uploadResult = await cloudinary.uploader.upload(image, {
+      folder: 'mailchat/avatars',
+      public_id: `avatar_${req.user._id}_${Date.now()}`,
+      overwrite: true,
+      resource_type: 'image',
+      transformation: [
+        { width: 400, height: 400, crop: 'fill', gravity: 'face' },
+        { quality: 'auto', fetch_format: 'auto' }
+      ]
+    });
+
+    await destroyCloudinaryAvatar(existingUser);
+
+    const updatedUser = await updateUser(
+      req.user._id,
+      {
+        avatar: uploadResult.secure_url,
+        avatarPublicId: uploadResult.public_id
+      },
+      req.firebaseToken
+    );
+
+    const formatted = formatUser(updatedUser);
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('user_updated', formatted);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile picture updated successfully',
+      user: formatted
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to upload profile picture'
+    });
+  }
+};
+
+export const removeAvatar = async (req, res) => {
+  try {
+    const existingUser = await getUserById(req.user._id, req.firebaseToken);
+    if (!existingUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found'
+      });
+    }
+
+    await destroyCloudinaryAvatar(existingUser);
+
+    const updatedUser = await updateUser(
+      req.user._id,
+      {
+        avatar: '',
+        avatarPublicId: ''
+      },
+      req.firebaseToken
+    );
+
+    const formatted = formatUser(updatedUser);
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('user_updated', formatted);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile picture removed successfully',
+      user: formatted
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to remove profile picture'
+    });
+  }
+};
+
 export const getAllUsersController = async (req, res) => {
   try {
     const onlineMap = req.app.get('onlineUsers') || new Map();
@@ -658,7 +812,7 @@ export const getAllUsersController = async (req, res) => {
       return {
         ...formatUser(u),
         isOnline,
-        lastSeen: isOnline ? new Date() : (u.lastSeen || u.updatedAt)
+        lastSeen: isOnline ? new Date().toISOString() : (u.lastSeen || u.updatedAt || u.createdAt || null)
       };
     });
 

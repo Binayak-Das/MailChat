@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { cookieStorage } from '../../services/storage';
+import UserAvatar from '../common/UserAvatar';
 import {
   MessageSquare,
   Users,
@@ -533,6 +534,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       name,
       isOnline,
       subtitle,
+      avatar: partner?.avatar || '',
       avatarInitials: name.slice(0, 2).toUpperCase(),
       partner,
       isGroup: false
@@ -824,6 +826,39 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       loadContactsData();
     };
 
+    const handleUserUpdated = (updatedUser) => {
+      const uid = (updatedUser?._id || updatedUser?.id || updatedUser?.uid || '').toString();
+      if (!uid) return;
+      const patchUser = (u) => {
+        if (!u || typeof u !== 'object') return u;
+        const id = (u._id || u.id || u.uid || '').toString();
+        return id === uid ? { ...u, name: updatedUser.name, avatar: updatedUser.avatar || '' } : u;
+      };
+      setChats((prev) =>
+        prev.map((c) => ({
+          ...c,
+          users: Array.isArray(c.users) ? c.users.map(patchUser) : c.users,
+          groupAdmin: patchUser(c.groupAdmin)
+        }))
+      );
+      setActiveChat((prev) =>
+        prev
+          ? {
+              ...prev,
+              users: Array.isArray(prev.users) ? prev.users.map(patchUser) : prev.users,
+              groupAdmin: patchUser(prev.groupAdmin)
+            }
+          : prev
+      );
+      setContacts((prev) => prev.map(patchUser));
+      setMessages((prev) =>
+        prev.map((m) => ({
+          ...m,
+          sender: patchUser(m.sender)
+        }))
+      );
+    };
+
     socket.on('connected', handleConnected);
     socket.on('online_users', handleOnlineUsers);
     socket.on('user_presence', handleUserPresence);
@@ -839,6 +874,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     socket.on('stop_typing', handleStopTyping);
     socket.on('reaction_updated', handleReactionUpdated);
     socket.on('block_status_changed', handleBlockStatusChanged);
+    socket.on('user_updated', handleUserUpdated);
 
     return () => {
       socket.off('connected', handleConnected);
@@ -856,6 +892,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       socket.off('stop_typing', handleStopTyping);
       socket.off('reaction_updated', handleReactionUpdated);
       socket.off('block_status_changed', handleBlockStatusChanged);
+      socket.off('user_updated', handleUserUpdated);
     };
   }, [user, token, currentUserId, loadChats, loadContactsData, showToast]);
 
@@ -1784,22 +1821,22 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                         }`}
                     >
                       <div className="relative shrink-0 mt-0.5">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${chat.isAiChat
-                            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs'
-                            : chat.isGroupChat
-                              ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
-                              : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
-                            }`}
-                        >
-                          {chat.isAiChat ? (
+                        {chat.isAiChat ? (
+                          <div className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
                             <Bot className="w-5 h-5" />
-                          ) : chat.isGroupChat ? (
+                          </div>
+                        ) : chat.isGroupChat ? (
+                          <div className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400">
                             <Users className="w-5 h-5" />
-                          ) : (
-                            details.avatarInitials
-                          )}
-                        </div>
+                          </div>
+                        ) : (
+                          <UserAvatar
+                            src={details.avatar}
+                            name={details.name}
+                            fallback={details.avatarInitials}
+                            className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 text-xs"
+                          />
+                        )}
                         {!chat.isGroupChat && (
                           <span
                             className={`w-2.5 h-2.5 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white dark:border-slate-900 ${details.isOnline ? 'bg-emerald-500' : 'bg-slate-400'
@@ -1889,9 +1926,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="relative shrink-0">
-                        <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center justify-center">
-                          {contact.name?.slice(0, 2).toUpperCase() || 'CT'}
-                        </div>
+                        <UserAvatar
+                          src={contact.avatar}
+                          name={contact.name}
+                          fallback="CT"
+                          className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 text-xs"
+                        />
                         <span
                           className={`w-2 h-2 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white dark:border-slate-900 ${isOnline ? 'bg-emerald-500' : 'bg-slate-400'
                             }`}
@@ -2015,22 +2055,22 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </button>
 
                 <div className="relative shrink-0">
-                  <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm ${isCurrentAiChat
-                      ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs'
-                      : activeChat.isGroupChat
-                        ? 'bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400'
-                        : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
-                      }`}
-                  >
-                    {isCurrentAiChat ? (
+                  {isCurrentAiChat ? (
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
                       <Bot className="w-5 h-5" />
-                    ) : activeChat.isGroupChat ? (
+                    </div>
+                  ) : activeChat.isGroupChat ? (
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400">
                       <Users className="w-5 h-5" />
-                    ) : (
-                      activeChatDetails.avatarInitials
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <UserAvatar
+                      src={activeChatDetails.avatar}
+                      name={activeChatDetails.name}
+                      fallback={activeChatDetails.avatarInitials}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 text-xs sm:text-sm"
+                    />
+                  )}
                   {!activeChat.isGroupChat && (
                     <span
                       className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white dark:border-slate-900 ${activeChatDetails.isOnline ? 'bg-emerald-500' : 'bg-slate-400'
@@ -2288,9 +2328,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                         className={`flex gap-2.5 relative group ${isMe ? 'flex-row-reverse' : 'flex-row'}`}
                       >
                       {!isMe && (
-                        <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs bg-slate-600 dark:bg-slate-700">
-                          {senderName.slice(0, 2).toUpperCase()}
-                        </div>
+                        <UserAvatar
+                          src={m.sender?.avatar}
+                          name={senderName}
+                          fallback="U"
+                          className="w-8 h-8 rounded-xl text-white text-xs shadow-xs bg-slate-600 dark:bg-slate-700"
+                        />
                       )}
 
                       <div className={`max-w-[85%] sm:max-w-md md:max-w-lg relative ${isMe ? 'items-end text-right' : 'items-start text-left'}`}>
@@ -3118,9 +3161,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                           }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 font-bold text-xs flex items-center justify-center shrink-0">
-                            {details.avatarInitials}
-                          </div>
+                          <UserAvatar
+                            src={details.isGroup || details.isAiChat ? '' : details.avatar}
+                            name={details.name}
+                            fallback={details.avatarInitials}
+                            className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 text-xs"
+                          />
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                               {details.name}
@@ -3366,9 +3412,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                       onClick={() => handleStartDirectChat(cid)}
                       className="w-full p-2.5 rounded-xl text-left flex items-center gap-2.5 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 font-bold text-xs flex items-center justify-center shrink-0">
-                        {contact.name?.slice(0, 2).toUpperCase()}
-                      </div>
+                      <UserAvatar
+                        src={contact.avatar}
+                        name={contact.name}
+                        fallback="CT"
+                        className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 text-xs"
+                      />
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">
                           {contact.name}
@@ -3450,9 +3499,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                             }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-600 font-bold text-xs flex items-center justify-center shrink-0">
-                              {contact.name?.slice(0, 2).toUpperCase()}
-                            </div>
+                            <UserAvatar
+                              src={contact.avatar}
+                              name={contact.name}
+                              fallback="CT"
+                              className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-600 text-xs"
+                            />
                             <div className="min-w-0">
                               <div className="font-bold truncate">{contact.name}</div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{contact.email}</div>
@@ -3619,9 +3671,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="relative">
-                              <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 font-bold text-xs flex items-center justify-center shrink-0">
-                                {member.name?.slice(0, 2).toUpperCase() || 'MB'}
-                              </div>
+                              <UserAvatar
+                                src={member.avatar}
+                                name={member.name}
+                                fallback="MB"
+                                className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 text-xs"
+                              />
                               <span
                                 className={`w-2 h-2 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white dark:border-slate-800 ${isOnline ? 'bg-emerald-500' : 'bg-slate-400'
                                   }`}

@@ -1,7 +1,7 @@
 import Email from '../models/Email.js';
 import Notification from '../models/Notification.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
-import { getUserByEmail } from '../utils/userStore.js';
+import { getUserByEmail, getUsersMap } from '../utils/userStore.js';
 
 const formatEmailTime = (dateObj) => {
   const d = new Date(dateObj);
@@ -249,10 +249,14 @@ export const getEmails = async (req, res) => {
     }
 
     const emails = await Email.find(query).sort({ createdAt: -1 });
+    const emailUserIds = emails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]);
+    const usersMap = await getUsersMap(emailUserIds, req.firebaseToken);
 
     const formatted = emails.map((e) => {
       const isSentByMe = e.sender.toString() === userId.toString();
       const isStarred = isSentByMe ? e.isStarredBySender : e.isStarredByRecipient;
+      const senderUser = usersMap.get(e.sender?.toString());
+      const recipientUser = usersMap.get(e.recipient?.toString());
 
       let emailFolder = 'inbox';
       if (isSentByMe && (folder === 'sent' || e.recipient.toString() !== userId.toString())) {
@@ -267,8 +271,10 @@ export const getEmails = async (req, res) => {
         replyTo: e.replyTo || null,
         sender: e.senderName,
         senderEmail: e.senderEmail,
+        senderAvatar: senderUser?.avatar || '',
         recipient: e.recipientName,
         recipientEmail: e.recipientEmail,
+        recipientAvatar: recipientUser?.avatar || '',
         subject: e.subject,
         body: e.body,
         snippet: e.snippet,
@@ -346,9 +352,14 @@ export const getEmailThread = async (req, res) => {
       await Email.updateMany({ _id: { $in: unreadIds } }, { $set: { isRead: true } });
     }
 
+    const threadUserIds = threadEmails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]);
+    const threadUsersMap = await getUsersMap(threadUserIds, req.firebaseToken);
+
     const formatted = threadEmails.map((e, index) => {
       const isSentByMe = e.sender.toString() === userId.toString();
       const isStarred = isSentByMe ? e.isStarredBySender : e.isStarredByRecipient;
+      const senderUser = threadUsersMap.get(e.sender?.toString());
+      const recipientUser = threadUsersMap.get(e.recipient?.toString());
 
       return {
         id: e._id,
@@ -359,8 +370,10 @@ export const getEmailThread = async (req, res) => {
         isLatest: index === threadEmails.length - 1,
         sender: e.senderName,
         senderEmail: e.senderEmail,
+        senderAvatar: senderUser?.avatar || '',
         recipient: e.recipientName,
         recipientEmail: e.recipientEmail,
+        recipientAvatar: recipientUser?.avatar || '',
         subject: e.subject,
         body: e.body,
         snippet: e.snippet,

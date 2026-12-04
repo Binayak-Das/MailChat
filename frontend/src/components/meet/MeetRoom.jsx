@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import UserAvatar from '../common/UserAvatar';
 import {
   Mic,
   MicOff,
@@ -54,6 +55,7 @@ const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '👏', '🎉', '🔥
 function VideoTile({
   stream,
   name,
+  avatar = '',
   isSelf = false,
   audioEnabled = true,
   videoEnabled = true,
@@ -101,9 +103,12 @@ function VideoTile({
         />
       ) : (
         <div className="flex flex-col items-center justify-center gap-3 p-6">
-          <div className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg">
-            {(name || 'U').slice(0, 2).toUpperCase()}
-          </div>
+          <UserAvatar
+            src={avatar}
+            name={name}
+            fallback="U"
+            className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-2xl shadow-lg"
+          />
           <span className="text-sm font-semibold text-slate-300">{name}</span>
         </div>
       )}
@@ -1251,6 +1256,7 @@ export default function MeetRoom({ user }) {
     const selfTile = {
       id: 'self',
       name: user?.name || 'You',
+      avatar: user?.avatar || '',
       isSelf: true,
       stream: isScreenSharing ? screenStreamRef.current : localStreamRef.current,
       audioEnabled,
@@ -1264,6 +1270,7 @@ export default function MeetRoom({ user }) {
     const remoteTiles = participants.map((p) => ({
       id: p.socketId,
       name: p.name,
+      avatar: p.avatar || '',
       isSelf: false,
       stream: remoteStreams[p.socketId] || null,
       audioEnabled: p.audio,
@@ -1277,6 +1284,7 @@ export default function MeetRoom({ user }) {
     return [selfTile, ...remoteTiles];
   }, [
     user?.name,
+    user?.avatar,
     isScreenSharing,
     audioEnabled,
     videoEnabled,
@@ -1399,9 +1407,12 @@ export default function MeetRoom({ user }) {
                   />
                 ) : (
                   <div className="flex flex-col items-center gap-3">
-                    <div className="w-24 h-24 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-3xl font-extrabold">
-                      {(user?.name || 'U').slice(0, 2).toUpperCase()}
-                    </div>
+                    <UserAvatar
+                      src={user?.avatar}
+                      name={user?.name}
+                      fallback="U"
+                      className="w-24 h-24 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-3xl font-extrabold"
+                    />
                     <span className="text-sm text-slate-400">Camera is off</span>
                   </div>
                 )}
@@ -1608,6 +1619,7 @@ export default function MeetRoom({ user }) {
                 <VideoTile
                   stream={spotlightTile.stream}
                   name={spotlightTile.name}
+                  avatar={spotlightTile.avatar}
                   isSelf={spotlightTile.isSelf}
                   audioEnabled={spotlightTile.audioEnabled}
                   videoEnabled={spotlightTile.videoEnabled}
@@ -1629,6 +1641,7 @@ export default function MeetRoom({ user }) {
                       <VideoTile
                         stream={t.stream}
                         name={t.name}
+                        avatar={t.avatar}
                         isSelf={t.isSelf}
                         audioEnabled={t.audioEnabled}
                         videoEnabled={t.videoEnabled}
@@ -1650,6 +1663,7 @@ export default function MeetRoom({ user }) {
                   key={t.id}
                   stream={t.stream}
                   name={t.name}
+                  avatar={t.avatar}
                   isSelf={t.isSelf}
                   audioEnabled={t.audioEnabled}
                   videoEnabled={t.videoEnabled}
@@ -1758,9 +1772,12 @@ export default function MeetRoom({ user }) {
                       className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                          {(t.name || 'U').slice(0, 2).toUpperCase()}
-                        </div>
+                        <UserAvatar
+                          src={t.avatar}
+                          name={t.name}
+                          fallback="U"
+                          className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs"
+                        />
                         <div className="min-w-0">
                           <div className="text-xs font-bold truncate">
                             {t.name} {t.isSelf ? '(You)' : ''}

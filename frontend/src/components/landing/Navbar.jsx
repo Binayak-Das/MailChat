@@ -13,6 +13,7 @@ import {
   User as UserIcon,
   LayoutDashboard
 } from 'lucide-react';
+import UserAvatar from '../common/UserAvatar';
 
 export default function Navbar({
   isDark,
@@ -111,10 +112,12 @@ export default function Navbar({
                   className="flex items-center gap-3 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer select-none"
                   aria-expanded={userDropdownOpen}
                 >
-                  <div className={`w-8 h-8 rounded-xl text-white font-bold flex items-center justify-center text-xs shadow-xs ${currentUser.role === 'admin' ? 'bg-indigo-600' : currentUser.role === 'user' ? 'bg-blue-600' : 'bg-amber-500'
-                    }`}>
-                    {getInitials(currentUser.name)}
-                  </div>
+                  <UserAvatar
+                    src={currentUser.avatar}
+                    name={currentUser.name}
+                    fallback="U"
+                    className={`w-8 h-8 rounded-xl text-white text-xs shadow-xs ${currentUser.role === 'admin' ? 'bg-indigo-600' : currentUser.role === 'user' ? 'bg-blue-600' : 'bg-amber-500'}`}
+                  />
                   <div className="text-left">
                     <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
                       {currentUser.name}

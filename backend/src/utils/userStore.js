@@ -5,6 +5,31 @@ const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_
 const USER_CACHE_TTL_MS = 60 * 1000;
 const userCache = new Map();
 const userCacheTime = new Map();
+const userTokenCache = new Map();
+
+function rememberUserToken(uid, idToken) {
+  const key = uid?.toString();
+  if (key && idToken) {
+    userTokenCache.set(key, idToken);
+  }
+}
+
+function mergeFresherPresence(fetchedUser) {
+  if (!fetchedUser || !fetchedUser.id) return fetchedUser;
+  const cached = userCache.get(fetchedUser.id);
+  if (!cached?.lastSeen) return fetchedUser;
+
+  const cachedTime = new Date(cached.lastSeen).getTime();
+  const fetchedTime = fetchedUser.lastSeen ? new Date(fetchedUser.lastSeen).getTime() : 0;
+  if (!Number.isNaN(cachedTime) && cachedTime > (Number.isNaN(fetchedTime) ? 0 : fetchedTime)) {
+    return {
+      ...fetchedUser,
+      lastSeen: cached.lastSeen,
+      isOnline: cached.isOnline
+    };
+  }
+  return fetchedUser;
+}
 
 function setCachedUser(user) {
   if (!user || !user.id) return;
@@ -86,12 +111,13 @@ export function normalizeUser(u) {
     role: u.role || 'pending',
     status: u.status || 'active',
     avatar: u.avatar || '',
+    avatarPublicId: u.avatarPublicId || '',
     googleId: u.googleId || null,
     authProvider: u.authProvider || 'firebase',
     twoFactorEnabled: !!u.twoFactorEnabled,
     twoFactorMethod: u.twoFactorMethod || 'email',
     isOnline: !!u.isOnline,
-    lastSeen: u.lastSeen || new Date().toISOString(),
+    lastSeen: u.lastSeen || u.updatedAt || u.createdAt || null,
     contacts: Array.isArray(u.contacts) ? u.contacts.map(String) : [],
     blockedUsers: Array.isArray(u.blockedUsers) ? u.blockedUsers.map(String) : [],
     createdAt: u.createdAt || new Date().toISOString(),
@@ -120,16 +146,18 @@ function withKey(url, idToken) {
 export async function getUserById(uid, idToken = null) {
   if (!uid) return null;
   const targetId = uid.toString();
+  rememberUserToken(targetId, idToken);
+  const effectiveToken = idToken || userTokenCache.get(targetId) || null;
 
   const freshCached = getCachedUser(targetId);
   if (freshCached) return freshCached;
 
   try {
-    const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, idToken);
-    const res = await fetch(url, { headers: buildHeaders(idToken) });
+    const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, effectiveToken);
+    const res = await fetch(url, { headers: buildHeaders(effectiveToken) });
     if (res.ok) {
       const doc = await res.json();
-      const user = docToUser(doc);
+      const user = mergeFresherPresence(docToUser(doc));
       if (user) {
         setCachedUser(user);
         return user;
@@ -195,7 +223,7 @@ export async function getAllUsers(idToken = null) {
     if (res.ok) {
       const data = await res.json();
       for (const doc of data.documents || []) {
-        const user = docToUser(doc);
+        const user = mergeFresherPresence(docToUser(doc));
         if (user) {
           usersMap.set(user.id, user);
           setCachedUser(user);
@@ -219,7 +247,9 @@ export async function getAllUsers(idToken = null) {
 
 export async function upsertUser(uid, data, idToken = null) {
   const targetId = uid.toString();
-  const existing = await getUserById(targetId, idToken);
+  rememberUserToken(targetId, idToken);
+  const effectiveToken = idToken || userTokenCache.get(targetId) || null;
+  const existing = await getUserById(targetId, effectiveToken);
   const now = new Date().toISOString();
 
   const merged = normalizeUser({
@@ -242,10 +272,10 @@ export async function upsertUser(uid, data, idToken = null) {
   }
 
   try {
-    const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, idToken);
+    const url = withKey(`${FIRESTORE_BASE}/users/${encodeURIComponent(targetId)}`, effectiveToken);
     await fetch(url, {
       method: 'PATCH',
-      headers: buildHeaders(idToken),
+      headers: buildHeaders(effectiveToken),
       body: JSON.stringify({ fields })
     });
   } catch {
