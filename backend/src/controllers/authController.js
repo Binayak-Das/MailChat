@@ -696,20 +696,20 @@ export const uploadAvatar = async (req, res) => {
       });
     }
 
-    const mimeMatch = image.match(/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i);
+    const mimeMatch = image.match(/^data:image\/(jpeg|jpg|png);base64,/i);
     if (!mimeMatch) {
       return res.status(400).json({
         success: false,
-        message: 'Unsupported image format. Please use JPG, PNG, WebP, or GIF.'
+        message: 'Unsupported image format. Please use JPG or PNG.'
       });
     }
 
     const base64Data = image.split(',')[1] || '';
     const approxBytes = (base64Data.length * 3) / 4;
-    if (approxBytes > 10 * 1024 * 1024) {
+    if (approxBytes >= 5 * 1024 * 1024) {
       return res.status(400).json({
         success: false,
-        message: 'Image size must be 10MB or smaller'
+        message: 'Image size must be under 5MB.'
       });
     }
 

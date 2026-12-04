@@ -3,8 +3,65 @@ import { Camera, Loader2, Trash2, Upload } from 'lucide-react';
 import UserAvatar from './UserAvatar';
 import { uploadProfileAvatar, removeProfileAvatar } from '../../services/api';
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function dataUrlByteSize(dataUrl) {
+  const base64 = dataUrl.split(',')[1] || '';
+  return (base64.length * 3) / 4;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function compressImageUnder5MB(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Failed to initialize image compression.'));
+        return;
+      }
+
+      let maxDim = 1600;
+      const qualities = [0.9, 0.78, 0.65, 0.5, 0.35];
+
+      for (let round = 0; round < 3; round++) {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        for (const q of qualities) {
+          const compressed = canvas.toDataURL('image/jpeg', q);
+          if (dataUrlByteSize(compressed) < MAX_FILE_BYTES) {
+            resolve(compressed);
+            return;
+          }
+        }
+        maxDim = Math.round(maxDim * 0.6);
+      }
+
+      reject(new Error('Could not compress image under 5MB.'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not load the selected image file.'));
+    };
+    img.src = objectUrl;
+  });
+}
 
 /**
  * Reusable profile picture uploader with upload, replace, and remove actions.
@@ -34,45 +91,39 @@ export default function ProfileAvatarEditor({
       ? 'bg-indigo-600 text-white'
       : 'bg-blue-600 text-white';
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
     if (!ALLOWED_TYPES.includes(file.type.toLowerCase())) {
-      showToast?.('Please select a JPG, PNG, WebP, or GIF image.', 'error');
+      showToast?.('Please select a JPG or PNG image.', 'error');
       return;
     }
 
-    if (file.size > MAX_FILE_BYTES) {
-      showToast?.('Image size must be 10MB or smaller.', 'error');
-      return;
-    }
+    setUploading(true);
+    try {
+      const dataUrl =
+        file.size >= MAX_FILE_BYTES
+          ? await compressImageUnder5MB(file)
+          : await readFileAsDataUrl(file);
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result;
-      if (typeof dataUrl !== 'string') return;
-
-      setUploading(true);
-      try {
-        const token = await getToken?.();
-        if (!token) throw new Error('Authentication required');
-        const res = await uploadProfileAvatar(token, dataUrl);
-        if (res.user && onUserUpdate) {
-          onUserUpdate(res.user);
-        }
-        showToast?.(res.message || 'Profile picture updated!', 'success');
-      } catch (err) {
-        showToast?.(err.message || 'Failed to upload profile picture', 'error');
-      } finally {
-        setUploading(false);
+      if (typeof dataUrl !== 'string') {
+        throw new Error('Could not read the selected image file.');
       }
-    };
-    reader.onerror = () => {
-      showToast?.('Could not read the selected image file.', 'error');
-    };
-    reader.readAsDataURL(file);
+
+      const token = await getToken?.();
+      if (!token) throw new Error('Authentication required');
+      const res = await uploadProfileAvatar(token, dataUrl);
+      if (res.user && onUserUpdate) {
+        onUserUpdate(res.user);
+      }
+      showToast?.(res.message || 'Profile picture updated!', 'success');
+    } catch (err) {
+      showToast?.(err.message || 'Failed to upload profile picture', 'error');
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleRemove = async () => {
@@ -117,10 +168,7 @@ export default function ProfileAvatarEditor({
         <div className="text-xs font-bold text-slate-900 dark:text-white">
           Profile Picture
         </div>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          JPG, PNG, WebP or GIF up to 10MB
-        </p>
-        <div className="flex flex-wrap items-center gap-2 mt-2.5">
+        <div className="flex flex-wrap items-center gap-2 mt-2">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -156,7 +204,7 @@ export default function ProfileAvatarEditor({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept="image/jpeg,image/png,.jpg,.jpeg,.png"
         onChange={handleFileChange}
         className="hidden"
       />
