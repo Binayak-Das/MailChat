@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 
+// Returns the Socket.IO server URL based on the current environment
 const getSocketUrl = () => {
   if (typeof window !== 'undefined' && window.location.hostname) {
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -18,6 +19,7 @@ let socket = null;
 let currentSocketUser = null;
 let heartbeatInterval = null;
 
+// Starts a periodic heartbeat to keep the user's online status active
 const startHeartbeat = () => {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   heartbeatInterval = setInterval(() => {
@@ -27,6 +29,7 @@ const startHeartbeat = () => {
   }, 20000);
 };
 
+// Stops the periodic online status heartbeat
 const stopHeartbeat = () => {
   if (heartbeatInterval) {
     clearInterval(heartbeatInterval);
@@ -34,6 +37,7 @@ const stopHeartbeat = () => {
   }
 };
 
+// Creates or returns the shared Socket.IO client instance
 export const getSocket = () => {
   if (!socket) {
     socket = io(SOCKET_URL, {
@@ -80,6 +84,7 @@ export const getSocket = () => {
   return socket;
 };
 
+// Connects the socket and registers the current user as online
 export const initSocket = (user) => {
   if (user) {
     currentSocketUser = user;
@@ -96,12 +101,14 @@ export const initSocket = (user) => {
   return s;
 };
 
+// Requests the current list of online users from the server
 export const requestOnlineUsers = () => {
   if (socket && socket.connected) {
     socket.emit('get_online_users');
   }
 };
 
+// Disconnects the socket and optionally notifies the server of logout
 export const disconnectSocket = (isLogout = false) => {
   stopHeartbeat();
   if (socket) {

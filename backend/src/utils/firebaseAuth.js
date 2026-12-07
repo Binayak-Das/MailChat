@@ -7,6 +7,7 @@ const CERTS_URL =
 let cachedCerts = null;
 let certsExpiresAt = 0;
 
+// Fetch and cache Google's public certificates for Firebase token verification
 async function getFirebasePublicCerts() {
   const now = Date.now();
   if (cachedCerts && now < certsExpiresAt) {
@@ -27,6 +28,7 @@ async function getFirebasePublicCerts() {
   return cachedCerts;
 }
 
+// Verify a Firebase ID token and return normalized user details
 export async function verifyFirebaseIdToken(idToken) {
   if (!idToken || typeof idToken !== 'string') {
     throw new Error('Missing Firebase ID token');

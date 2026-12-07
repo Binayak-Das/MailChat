@@ -8,6 +8,7 @@ import {
 
 const CONTACT_FIELDS = ['name', 'email', 'avatar', 'role', 'status', 'createdAt'];
 
+// Return the current user's saved contacts list
 export const getContacts = async (req, res) => {
   try {
     const user = await getUserById(req.user._id, req.firebaseToken);
@@ -30,6 +31,7 @@ export const getContacts = async (req, res) => {
   }
 };
 
+// Add another user to the current user's contacts
 export const addContact = async (req, res) => {
   try {
     const { userId } = req.body;
@@ -79,6 +81,7 @@ export const addContact = async (req, res) => {
   }
 };
 
+// Remove a user from the current user's contacts
 export const removeContact = async (req, res) => {
   try {
     const { userId } = req.params;
@@ -107,6 +110,7 @@ export const removeContact = async (req, res) => {
   }
 };
 
+// Search active users and flag whether each is a contact or blocked
 export const searchContacts = async (req, res) => {
   try {
     const { query } = req.query;
@@ -155,6 +159,7 @@ export const searchContacts = async (req, res) => {
   }
 };
 
+// Return the list of users blocked by the current user
 export const getBlockedUsers = async (req, res) => {
   try {
     const user = await getUserById(req.user._id, req.firebaseToken);
@@ -177,6 +182,7 @@ export const getBlockedUsers = async (req, res) => {
   }
 };
 
+// Block another user and notify both parties via Socket.IO
 export const blockUser = async (req, res) => {
   try {
     const { userId } = req.body;
@@ -233,6 +239,7 @@ export const blockUser = async (req, res) => {
   }
 };
 
+// Unblock a previously blocked user and notify both parties
 export const unblockUser = async (req, res) => {
   try {
     const { userId } = req.body;

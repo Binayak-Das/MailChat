@@ -1,5 +1,6 @@
 import Notification from '../models/Notification.js';
 
+// Save a notification to MongoDB and emit it to the user via Socket.IO
 export const createNotificationAndEmit = async (io, {
   userId,
   title,

@@ -38,6 +38,7 @@ import {
   sendEmail
 } from '../../services/api';
 
+// Strips Re:/Fwd: prefixes so replies and threads group together
 const normalizeSubject = (subj) => {
   return (subj || '').replace(/^(\s*(Re|Fwd|FW):\s*)+/i, '').trim();
 };
@@ -83,6 +84,7 @@ const EMOJI_CATEGORIES = [
   }
 ];
 
+// Email workspace module for reading, composing, replying, and organizing mail
 export default function MailModule({ user = {}, showToast = () => {}, onUnreadCountChange }) {
   const token = cookieStorage.getItem('mailchat_token');
 
@@ -124,6 +126,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
   const replyEmojiPickerRef = useRef(null);
 
   useEffect(() => {
+    // Closes open emoji pickers when clicking outside
     const handleOutsideClick = (e) => {
       if (emojiPickerRef.current && !emojiPickerRef.current.contains(e.target)) {
         setEmojiPickerOpen(false);
@@ -138,6 +141,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [emojiPickerOpen, replyEmojiOpen]);
 
+  // Fetches all emails and refreshes the currently open thread
   const fetchEmailsData = async (showSpinner = false) => {
     if (!token) return;
     if (showSpinner) setIsRefreshing(true);
@@ -201,6 +205,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     );
   });
 
+  // Returns the name and email of the other person in an email
   const getOtherParty = (targetEmail) => {
     if (!targetEmail) return { name: 'Recipient', email: '' };
     const myEmail = (user.email || '').toLowerCase().trim();
@@ -216,6 +221,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     };
   };
 
+  // Counts how many messages belong to the same email thread
   const getThreadCount = (targetEmail) => {
     const cleanTargetSubj = normalizeSubject(targetEmail.subject).toLowerCase();
     const matches = emails.filter((e) => {
@@ -229,6 +235,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     return matches.length;
   };
 
+  // Stars or unstars an email and syncs the change with the server
   const handleToggleStar = async (id, e) => {
     e.stopPropagation();
     setEmails((prev) =>
@@ -247,6 +254,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
+  // Opens an email, loads its full thread, and marks it as read
   const handleSelectEmail = async (email) => {
     setSelectedEmail(email);
     setQuickReplyText('');
@@ -305,6 +313,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
+  // Expands or collapses a single message inside a thread
   const toggleCollapseMessage = (msgId) => {
     setCollapsedMsgIds((prev) => ({
       ...prev,
@@ -312,6 +321,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }));
   };
 
+  // Expands or collapses all earlier messages in the open thread
   const toggleAllMessages = () => {
     const anyCollapsed = Object.values(collapsedMsgIds).some(Boolean);
     if (anyCollapsed) {
@@ -325,6 +335,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
+  // Reads selected attachment files (up to 10MB) for a quick reply
   const handleReplyFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -357,10 +368,12 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
+  // Removes an attachment from the quick reply draft
   const removeReplyAttachment = (idxToRemove) => {
     setReplyAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
+  // Inserts an emoji at the cursor position in the quick reply box
   const handleInsertReplyEmoji = (emoji) => {
     const textarea = replyTextareaRef.current;
     if (!textarea) {
@@ -377,6 +390,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }, 0);
   };
 
+  // Selects or deselects all visible emails in the current folder
   const handleSelectAll = (e) => {
     if (e.target.checked) {
       setSelectedEmailIds(displayedEmails.map((e) => e.id));
@@ -385,6 +399,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
+  // Toggles selection checkbox for a single email row
   const handleToggleSelectEmail = (id, e) => {
     e.stopPropagation();
     setSelectedEmailIds((prev) =>
@@ -392,6 +407,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     );
   };
 
+  // Marks all selected emails as read
   const handleMarkSelectedAsRead = () => {
     if (selectedEmailIds.length === 0) return;
     setEmails((prev) =>
@@ -404,6 +420,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     showToast('Marked as read');
   };
 
+  // Pre-fills the compose modal to forward an email
   const handleForwardEmail = (target) => {
     const emailToForward = target || selectedEmail;
     if (!emailToForward) return;
@@ -433,6 +450,7 @@ ${emailToForward.body || ''}`;
     showToast('Forwarding email — enter recipient');
   };
 
+  // Moves an email to trash or permanently deletes it
   const handleDeleteEmail = async (id, permanent = false) => {
     const target = emails.find((e) => e.id === id);
     if (!target) return;
@@ -477,6 +495,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Restores a trashed email back to the inbox
   const handleRestoreEmail = async (id) => {
     setEmails((prev) =>
       prev.map((e) => (e.id === id ? { ...e, folder: 'inbox' } : e))
@@ -495,6 +514,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Permanently deletes all emails in the trash folder
   const handleEmptyTrash = async () => {
     const trashItems = emails.filter((e) => e.folder === 'trash');
     if (trashItems.length === 0) {
@@ -517,6 +537,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Moves selected emails to trash or deletes them permanently
   const handleDeleteSelected = async () => {
     if (selectedEmailIds.length === 0) return;
 
@@ -562,6 +583,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Restores all selected emails from trash to inbox
   const handleRestoreSelected = async () => {
     if (selectedEmailIds.length === 0) return;
     const idsToRestore = [...selectedEmailIds];
@@ -581,6 +603,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Inserts an emoji at the cursor position in the compose body
   const handleInsertEmoji = (emoji) => {
     const textarea = textareaRef.current;
     if (!textarea) {
@@ -600,6 +623,7 @@ ${emailToForward.body || ''}`;
     }, 0);
   };
 
+  // Reads selected attachment files (up to 10MB) for a new email
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -631,10 +655,12 @@ ${emailToForward.body || ''}`;
     e.target.value = '';
   };
 
+  // Removes an attachment from the compose draft
   const removeAttachment = (index) => {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // Verifies whether the entered recipient email exists in MailChat
   const handleCheckRecipient = async () => {
     const emailVal = composeData.to.trim().toLowerCase();
     if (!emailVal || !emailVal.includes('@')) {
@@ -659,6 +685,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Validates and sends a newly composed email
   const handleSendCompose = async (e) => {
     e.preventDefault();
     setComposeError('');
@@ -726,6 +753,7 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Sends a reply to the currently open email thread
   const handleSendQuickReply = async (e) => {
     e.preventDefault();
     if ((!quickReplyText.trim() && replyAttachments.length === 0) || !selectedEmail) return;

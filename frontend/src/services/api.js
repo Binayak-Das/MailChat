@@ -1,3 +1,4 @@
+// Returns the backend API base URL based on the current environment
 const getApiBaseUrl = () => {
   if (typeof window !== 'undefined' && window.location.hostname) {
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -12,6 +13,7 @@ const getApiBaseUrl = () => {
 
 const API_BASE_URL = getApiBaseUrl();
 
+// Syncs a Firebase user token with the backend auth endpoint
 export async function firebaseAuthSync({ idToken, name, mode, email, avatar }) {
   const response = await fetch(`${API_BASE_URL}/auth/firebase`, {
     method: 'POST',
@@ -29,6 +31,7 @@ export async function firebaseAuthSync({ idToken, name, mode, email, avatar }) {
   return data;
 }
 
+// Registers a new user with name, email, and password
 export async function registerUser({ name, email, password }) {
   const response = await fetch(`${API_BASE_URL}/auth/register`, {
     method: 'POST',
@@ -45,6 +48,7 @@ export async function registerUser({ name, email, password }) {
   return data;
 }
 
+// Logs in a user with email and password
 export async function loginUser({ email, password }) {
   const response = await fetch(`${API_BASE_URL}/auth/login`, {
     method: 'POST',
@@ -61,6 +65,7 @@ export async function loginUser({ email, password }) {
   return data;
 }
 
+// Fetches the currently authenticated user's profile
 export async function getCurrentUser(token) {
   const response = await fetch(`${API_BASE_URL}/auth/me`, {
     method: 'GET',
@@ -76,6 +81,7 @@ export async function getCurrentUser(token) {
   return data;
 }
 
+// Updates the current user's name or avatar
 export async function updateProfile(token, { name, avatar }) {
   const response = await fetch(`${API_BASE_URL}/auth/profile`, {
     method: 'PUT',
@@ -93,6 +99,7 @@ export async function updateProfile(token, { name, avatar }) {
   return data;
 }
 
+// Uploads a new profile picture for the current user
 export async function uploadProfileAvatar(token, image) {
   const response = await fetch(`${API_BASE_URL}/auth/profile/avatar`, {
     method: 'POST',
@@ -110,6 +117,7 @@ export async function uploadProfileAvatar(token, image) {
   return data;
 }
 
+// Removes the current user's profile picture
 export async function removeProfileAvatar(token) {
   const response = await fetch(`${API_BASE_URL}/auth/profile/avatar`, {
     method: 'DELETE',
@@ -125,6 +133,7 @@ export async function removeProfileAvatar(token) {
   return data;
 }
 
+// Fetches all users (for admin user management)
 export async function getAllUsers(token) {
   const response = await fetch(`${API_BASE_URL}/auth/users`, {
     method: 'GET',
@@ -140,6 +149,7 @@ export async function getAllUsers(token) {
   return data;
 }
 
+// Updates a user's role (e.g. user or admin)
 export async function updateUserRole(token, userId, role) {
   const response = await fetch(`${API_BASE_URL}/auth/users/${userId}/role`, {
     method: 'PUT',
@@ -157,6 +167,7 @@ export async function updateUserRole(token, userId, role) {
   return data;
 }
 
+// Sends a password reset OTP to the user's email
 export async function sendPasswordResetOtp(email) {
   const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
     method: 'POST',
@@ -175,6 +186,7 @@ export async function sendPasswordResetOtp(email) {
   return data;
 }
 
+// Verifies the password reset OTP code
 export async function verifyPasswordResetOtp(email, otp) {
   const response = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
     method: 'POST',
@@ -191,6 +203,7 @@ export async function verifyPasswordResetOtp(email, otp) {
   return data;
 }
 
+// Resets the user's password using a verified OTP or reset token
 export async function resetPassword({ email, otp, resetToken, newPassword }) {
   const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
     method: 'POST',
@@ -207,6 +220,7 @@ export async function resetPassword({ email, otp, resetToken, newPassword }) {
   return data;
 }
 
+// Sends a new email with optional attachments and category
 export async function sendEmail({ to, subject, body, attachments = [], category }, token) {
   const response = await fetch(`${API_BASE_URL}/emails/send`, {
     method: 'POST',
@@ -224,6 +238,7 @@ export async function sendEmail({ to, subject, body, attachments = [], category 
   return data;
 }
 
+// Fetches emails for a specific folder (e.g. inbox, sent, trash)
 export async function getEmails(token, folder = 'inbox') {
   const response = await fetch(`${API_BASE_URL}/emails?folder=${folder}`, {
     method: 'GET',
@@ -239,6 +254,7 @@ export async function getEmails(token, folder = 'inbox') {
   return data;
 }
 
+// Moves an email to trash or deletes it permanently
 export async function deleteEmail(token, emailId, permanent = false) {
   const url = permanent
     ? `${API_BASE_URL}/emails/${emailId}?permanent=true`
@@ -258,6 +274,7 @@ export async function deleteEmail(token, emailId, permanent = false) {
   return data;
 }
 
+// Restores a deleted email from trash
 export async function restoreEmail(token, emailId) {
   const response = await fetch(`${API_BASE_URL}/emails/${emailId}/restore`, {
     method: 'PATCH',
@@ -273,6 +290,7 @@ export async function restoreEmail(token, emailId) {
   return data;
 }
 
+// Permanently deletes all emails in the trash folder
 export async function emptyTrash(token) {
   const response = await fetch(`${API_BASE_URL}/emails/trash/empty`, {
     method: 'DELETE',
@@ -288,6 +306,7 @@ export async function emptyTrash(token) {
   return data;
 }
 
+// Toggles the starred status of an email
 export async function toggleStarEmail(token, emailId) {
   const response = await fetch(`${API_BASE_URL}/emails/${emailId}/star`, {
     method: 'PATCH',
@@ -303,6 +322,7 @@ export async function toggleStarEmail(token, emailId) {
   return data;
 }
 
+// Marks an email as read
 export async function markEmailAsRead(token, emailId) {
   const response = await fetch(`${API_BASE_URL}/emails/${emailId}/read`, {
     method: 'PATCH',
@@ -318,6 +338,7 @@ export async function markEmailAsRead(token, emailId) {
   return data;
 }
 
+// Checks if a recipient email address exists on the platform
 export async function checkRecipientEmail(token, email) {
   const response = await fetch(`${API_BASE_URL}/emails/check-recipient?email=${encodeURIComponent(email)}`, {
     method: 'GET',
@@ -333,6 +354,7 @@ export async function checkRecipientEmail(token, email) {
   return data;
 }
 
+// Fetches the full conversation thread for an email
 export async function getEmailThread(token, emailId) {
   const response = await fetch(`${API_BASE_URL}/emails/${emailId}/thread`, {
     method: 'GET',
@@ -348,6 +370,7 @@ export async function getEmailThread(token, emailId) {
   return data;
 }
 
+// Fetches all notifications for the current user
 export async function getNotifications(token) {
   const response = await fetch(`${API_BASE_URL}/notifications`, {
     method: 'GET',
@@ -363,6 +386,7 @@ export async function getNotifications(token) {
   return data;
 }
 
+// Marks all notifications as read for the current user
 export async function markNotificationsAsRead(token) {
   const response = await fetch(`${API_BASE_URL}/notifications/mark-all-read`, {
     method: 'PATCH',
@@ -378,6 +402,7 @@ export async function markNotificationsAsRead(token) {
   return data;
 }
 
+// Fetches all chat conversations for the current user
 export async function fetchChats(token) {
   const response = await fetch(`${API_BASE_URL}/chat`, {
     method: 'GET',
@@ -393,6 +418,7 @@ export async function fetchChats(token) {
   return data;
 }
 
+// Opens an existing 1-on-1 chat or creates a new one with a user
 export async function accessOrCreateChat(token, userId) {
   const response = await fetch(`${API_BASE_URL}/chat`, {
     method: 'POST',
@@ -410,6 +436,7 @@ export async function accessOrCreateChat(token, userId) {
   return data;
 }
 
+// Searches or lists users available to chat with
 export async function getChatUsers(token, search = '') {
   const query = search ? `?search=${encodeURIComponent(search)}` : '';
   const response = await fetch(`${API_BASE_URL}/chat/users${query}`, {
@@ -426,6 +453,7 @@ export async function getChatUsers(token, search = '') {
   return data;
 }
 
+// Creates a new group chat with selected users
 export async function createGroupChat(token, { name, users, description }) {
   const response = await fetch(`${API_BASE_URL}/chat/group`, {
     method: 'POST',
@@ -443,6 +471,7 @@ export async function createGroupChat(token, { name, users, description }) {
   return data;
 }
 
+// Renames an existing group chat
 export async function renameGroupChat(token, { chatId, chatName }) {
   const response = await fetch(`${API_BASE_URL}/chat/group/rename`, {
     method: 'PUT',
@@ -460,6 +489,7 @@ export async function renameGroupChat(token, { chatId, chatName }) {
   return data;
 }
 
+// Adds a user to a group chat
 export async function addMemberToGroup(token, { chatId, userId }) {
   const response = await fetch(`${API_BASE_URL}/chat/group/add`, {
     method: 'PUT',
@@ -477,6 +507,7 @@ export async function addMemberToGroup(token, { chatId, userId }) {
   return data;
 }
 
+// Removes a user from a group chat
 export async function removeMemberFromGroup(token, { chatId, userId }) {
   const response = await fetch(`${API_BASE_URL}/chat/group/remove`, {
     method: 'PUT',
@@ -494,6 +525,7 @@ export async function removeMemberFromGroup(token, { chatId, userId }) {
   return data;
 }
 
+// Fetches all messages in a chat conversation
 export async function fetchMessages(token, chatId) {
   const response = await fetch(`${API_BASE_URL}/messages/${chatId}`, {
     method: 'GET',
@@ -509,6 +541,7 @@ export async function fetchMessages(token, chatId) {
   return data;
 }
 
+// Sends a new chat message with optional attachments or reply target
 export async function sendMessage(token, { chatId, content, attachments = [], replyTo = null }) {
   const response = await fetch(`${API_BASE_URL}/messages`, {
     method: 'POST',
@@ -526,6 +559,7 @@ export async function sendMessage(token, { chatId, content, attachments = [], re
   return data;
 }
 
+// Edits the text of an existing chat message
 export async function editMessage(token, messageId, content) {
   const response = await fetch(`${API_BASE_URL}/messages/${messageId}`, {
     method: 'PUT',
@@ -543,6 +577,7 @@ export async function editMessage(token, messageId, content) {
   return data;
 }
 
+// Deletes a chat message
 export async function deleteMessage(token, messageId) {
   const response = await fetch(`${API_BASE_URL}/messages/${messageId}`, {
     method: 'DELETE',
@@ -558,6 +593,7 @@ export async function deleteMessage(token, messageId) {
   return data;
 }
 
+// Forwards a message to one or more target chats
 export async function forwardMessage(token, messageId, targetChatIds) {
   const response = await fetch(`${API_BASE_URL}/messages/forward`, {
     method: 'POST',
@@ -575,6 +611,7 @@ export async function forwardMessage(token, messageId, targetChatIds) {
   return data;
 }
 
+// Marks all messages in a chat as read
 export async function markMessagesRead(token, chatId) {
   const response = await fetch(`${API_BASE_URL}/messages/read`, {
     method: 'POST',
@@ -592,6 +629,7 @@ export async function markMessagesRead(token, chatId) {
   return data;
 }
 
+// Marks a list of messages as delivered
 export async function markMessagesDelivered(token, messageIds) {
   const response = await fetch(`${API_BASE_URL}/messages/delivered`, {
     method: 'POST',
@@ -609,6 +647,7 @@ export async function markMessagesDelivered(token, messageIds) {
   return data;
 }
 
+// Adds or removes an emoji reaction on a message
 export async function toggleMessageReaction(token, messageId, emoji) {
   const response = await fetch(`${API_BASE_URL}/messages/${messageId}/reaction`, {
     method: 'POST',
@@ -626,6 +665,7 @@ export async function toggleMessageReaction(token, messageId, emoji) {
   return data;
 }
 
+// Fetches the current user's saved contacts
 export async function getContacts(token) {
   const response = await fetch(`${API_BASE_URL}/contacts`, {
     method: 'GET',
@@ -641,6 +681,7 @@ export async function getContacts(token) {
   return data;
 }
 
+// Adds a user to the current user's contacts
 export async function addContact(token, userId) {
   const response = await fetch(`${API_BASE_URL}/contacts`, {
     method: 'POST',
@@ -658,6 +699,7 @@ export async function addContact(token, userId) {
   return data;
 }
 
+// Removes a user from the current user's contacts
 export async function removeContact(token, userId) {
   const response = await fetch(`${API_BASE_URL}/contacts/${userId}`, {
     method: 'DELETE',
@@ -673,6 +715,7 @@ export async function removeContact(token, userId) {
   return data;
 }
 
+// Searches users to add as contacts
 export async function searchContacts(token, query = '') {
   const q = query ? `?query=${encodeURIComponent(query)}` : '';
   const response = await fetch(`${API_BASE_URL}/contacts/search${q}`, {
@@ -689,6 +732,7 @@ export async function searchContacts(token, query = '') {
   return data;
 }
 
+// Fetches the list of users blocked by the current user
 export async function getBlockedUsers(token) {
   const response = await fetch(`${API_BASE_URL}/contacts/blocked`, {
     method: 'GET',
@@ -704,6 +748,7 @@ export async function getBlockedUsers(token) {
   return data;
 }
 
+// Blocks a user so they cannot message the current user
 export async function blockUser(token, userId) {
   const response = await fetch(`${API_BASE_URL}/contacts/block`, {
     method: 'POST',
@@ -721,6 +766,7 @@ export async function blockUser(token, userId) {
   return data;
 }
 
+// Unblocks a previously blocked user
 export async function unblockUser(token, userId) {
   const response = await fetch(`${API_BASE_URL}/contacts/unblock`, {
     method: 'POST',
@@ -738,6 +784,7 @@ export async function unblockUser(token, userId) {
   return data;
 }
 
+// Submits a moderation report against another user
 export async function createReport(token, { reportedUserId, reason, details }) {
   const response = await fetch(`${API_BASE_URL}/reports`, {
     method: 'POST',
@@ -755,6 +802,7 @@ export async function createReport(token, { reportedUserId, reason, details }) {
   return data;
 }
 
+// Fetches all moderation reports (for admins), optionally filtered by status
 export async function getAllReports(token, status = 'all') {
   const q = status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
   const response = await fetch(`${API_BASE_URL}/reports${q}`, {
@@ -771,6 +819,7 @@ export async function getAllReports(token, status = 'all') {
   return data;
 }
 
+// Updates a moderation report's status or admin notes
 export async function updateReport(token, reportId, data) {
   const response = await fetch(`${API_BASE_URL}/reports/${reportId}`, {
     method: 'PUT',
@@ -788,6 +837,7 @@ export async function updateReport(token, reportId, data) {
   return resData;
 }
 
+// Fetches platform-wide activity statistics for the admin dashboard
 export async function getPlatformActivity(token) {
   const response = await fetch(`${API_BASE_URL}/admin/activity`, {
     method: 'GET',
@@ -803,6 +853,7 @@ export async function getPlatformActivity(token) {
   return data;
 }
 
+// Permanently deletes a user account (admin only)
 export async function adminDeleteUser(token, userId) {
   const response = await fetch(`${API_BASE_URL}/admin/users/${userId}`, {
     method: 'DELETE',
@@ -818,6 +869,7 @@ export async function adminDeleteUser(token, userId) {
   return data;
 }
 
+// Bans or unbans a user account (admin only)
 export async function adminToggleBan(token, userId, status) {
   const response = await fetch(`${API_BASE_URL}/admin/users/${userId}/status`, {
     method: 'PUT',
@@ -835,6 +887,7 @@ export async function adminToggleBan(token, userId, status) {
   return data;
 }
 
+// Logs in or registers a user via Google OAuth
 export async function googleAuthLogin({ credential, idToken, googleUser }) {
   const response = await fetch(`${API_BASE_URL}/auth/google`, {
     method: 'POST',
@@ -851,6 +904,7 @@ export async function googleAuthLogin({ credential, idToken, googleUser }) {
   return data;
 }
 
+// Completes login by verifying a two-factor authentication OTP
 export async function loginWith2FA({ tempToken, otp, email }) {
   const response = await fetch(`${API_BASE_URL}/auth/login-2fa`, {
     method: 'POST',
@@ -867,6 +921,7 @@ export async function loginWith2FA({ tempToken, otp, email }) {
   return data;
 }
 
+// Resends the two-factor authentication login OTP
 export async function resend2faLoginOtp({ tempToken, email }) {
   const response = await fetch(`${API_BASE_URL}/auth/2fa/resend-login-otp`, {
     method: 'POST',
@@ -883,6 +938,7 @@ export async function resend2faLoginOtp({ tempToken, email }) {
   return data;
 }
 
+// Checks whether two-factor authentication is enabled for the user
 export async function get2faStatus(token) {
   const response = await fetch(`${API_BASE_URL}/auth/2fa/status`, {
     method: 'GET',
@@ -898,6 +954,7 @@ export async function get2faStatus(token) {
   return data;
 }
 
+// Sends an OTP to set up two-factor authentication
 export async function send2faSetupOtp(token) {
   const response = await fetch(`${API_BASE_URL}/auth/2fa/send-setup-otp`, {
     method: 'POST',
@@ -913,6 +970,7 @@ export async function send2faSetupOtp(token) {
   return data;
 }
 
+// Enables two-factor authentication after verifying the setup OTP
 export async function enable2fa(token, { otp }) {
   const response = await fetch(`${API_BASE_URL}/auth/2fa/enable`, {
     method: 'POST',
@@ -930,6 +988,7 @@ export async function enable2fa(token, { otp }) {
   return data;
 }
 
+// Disables two-factor authentication for the current user
 export async function disable2fa(token) {
   const response = await fetch(`${API_BASE_URL}/auth/2fa/disable`, {
     method: 'POST',
@@ -945,6 +1004,7 @@ export async function disable2fa(token) {
   return data;
 }
 
+// Fetches the online/offline presence status of users
 export async function getPresenceStatus(token) {
   const response = await fetch(`${API_BASE_URL}/auth/presence`, {
     method: 'GET',
@@ -960,6 +1020,7 @@ export async function getPresenceStatus(token) {
   return data;
 }
 
+// Fetches WebRTC ICE server configuration for video meetings
 export async function getIceServers(token) {
   const response = await fetch(`${API_BASE_URL}/meetings/ice-servers`, {
     method: 'GET',
@@ -975,6 +1036,7 @@ export async function getIceServers(token) {
   return data;
 }
 
+// Creates a new video meeting room
 export async function createMeeting(token, payload = {}) {
   const response = await fetch(`${API_BASE_URL}/meetings`, {
     method: 'POST',
@@ -992,6 +1054,7 @@ export async function createMeeting(token, payload = {}) {
   return data;
 }
 
+// Fetches meetings associated with the current user
 export async function getMeetings(token) {
   const response = await fetch(`${API_BASE_URL}/meetings`, {
     method: 'GET',
@@ -1007,6 +1070,7 @@ export async function getMeetings(token) {
   return data;
 }
 
+// Fetches details for a specific meeting by its code
 export async function getMeetingByCode(token, code) {
   const response = await fetch(`${API_BASE_URL}/meetings/${encodeURIComponent(code)}`, {
     method: 'GET',
@@ -1022,6 +1086,7 @@ export async function getMeetingByCode(token, code) {
   return data;
 }
 
+// Updates host settings for a meeting (e.g. lock or mute rules)
 export async function updateMeetingSettings(token, code, settings) {
   const response = await fetch(`${API_BASE_URL}/meetings/${encodeURIComponent(code)}/settings`, {
     method: 'PATCH',
@@ -1039,6 +1104,7 @@ export async function updateMeetingSettings(token, code, settings) {
   return data;
 }
 
+// Ends an active meeting for all participants
 export async function endMeeting(token, code) {
   const response = await fetch(`${API_BASE_URL}/meetings/${encodeURIComponent(code)}/end`, {
     method: 'POST',
@@ -1054,6 +1120,7 @@ export async function endMeeting(token, code) {
   return data;
 }
 
+// Shares a meeting invite link to one or more chats
 export async function shareMeetingToChats(token, code, payload) {
   const response = await fetch(`${API_BASE_URL}/meetings/${encodeURIComponent(code)}/share`, {
     method: 'POST',

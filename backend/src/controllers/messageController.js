@@ -2,6 +2,7 @@ import Message from '../models/Message.js';
 import Chat from '../models/Chat.js';
 import { getUserById, hydrateMessages } from '../utils/userStore.js';
 
+// Send a text or media message to a chat and broadcast it via Socket.IO
 export const sendMessage = async (req, res) => {
   try {
     const { chatId, content, attachments, replyTo } = req.body;
@@ -135,6 +136,7 @@ export const sendMessage = async (req, res) => {
   }
 };
 
+// Fetch all messages in a chat and mark them as read by the current user
 export const allMessages = async (req, res) => {
   try {
     const { chatId } = req.params;
@@ -193,6 +195,7 @@ export const allMessages = async (req, res) => {
   }
 };
 
+// Edit the text of a message sent by the current user
 export const editMessage = async (req, res) => {
   try {
     const { messageId } = req.params;
@@ -252,6 +255,7 @@ export const editMessage = async (req, res) => {
   }
 };
 
+// Soft-delete a message (sender or admin only) and notify the chat room
 export const deleteMessage = async (req, res) => {
   try {
     const { messageId } = req.params;
@@ -301,6 +305,7 @@ export const deleteMessage = async (req, res) => {
   }
 };
 
+// Forward an existing message to one or more target chats
 export const forwardMessage = async (req, res) => {
   try {
     const { messageId, targetChatIds } = req.body;
@@ -398,6 +403,7 @@ export const forwardMessage = async (req, res) => {
   }
 };
 
+// Mark all unread messages in a chat as read by the current user
 export const markMessagesRead = async (req, res) => {
   try {
     const { chatId } = req.body;
@@ -438,6 +444,7 @@ export const markMessagesRead = async (req, res) => {
   }
 };
 
+// Mark specific messages as delivered to the current user
 export const markMessagesDelivered = async (req, res) => {
   try {
     const { messageIds } = req.body;
@@ -475,6 +482,7 @@ export const markMessagesDelivered = async (req, res) => {
   }
 };
 
+// Add, replace, or remove an emoji reaction on a message
 export const toggleReaction = async (req, res) => {
   try {
     const { messageId } = req.params;

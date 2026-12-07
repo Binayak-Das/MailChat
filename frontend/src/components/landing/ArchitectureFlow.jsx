@@ -1,5 +1,6 @@
 import { Mail, MessageSquare, Paperclip, Monitor } from 'lucide-react';
 
+// Renders the 4-step "How MailChat Works" feature overview section
 export default function ArchitectureFlow() {
   const steps = [
     {

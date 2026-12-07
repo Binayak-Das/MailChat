@@ -34,6 +34,7 @@ import {
   resetPassword
 } from '../../services/api';
 
+// Converts Firebase authentication error codes into friendly messages
 function getFirebaseErrorMessage(err) {
   const code = err?.code || '';
   switch (code) {
@@ -67,6 +68,7 @@ function getFirebaseErrorMessage(err) {
   }
 }
 
+// Modal for sign-in, registration, 2FA verification, and password recovery
 export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAuthSuccess }) {
   const [mode, setMode] = useState(initialMode);
 
@@ -96,6 +98,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
   const [successMsg, setSuccessMsg] = useState('');
   const [isGoogleAccountError, setIsGoogleAccountError] = useState(false);
 
+  // Clears all form inputs, OTP fields, and status messages
   const resetAllFields = () => {
     setFormData({ name: '', email: '', password: '' });
     setRecoveryEmail('');
@@ -137,6 +140,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     return () => clearTimeout(timer);
   }, [twoFactorCooldown]);
 
+  // Signs in or registers the user via Google popup and syncs with the backend
   const handleGoogleLogin = async () => {
     setErrorMsg('');
     setSuccessMsg('');
@@ -193,16 +197,19 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
 
   if (!isOpen) return null;
 
+  // Resets modal fields and closes the modal
   const handleClose = () => {
     resetAllFields();
     onClose();
   };
 
+  // Switches between login and register tabs and clears old inputs
   const handleTabChange = (newMode) => {
     resetAllFields();
     setMode(newMode);
   };
 
+  // Handles email/password login or new account registration
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -272,6 +279,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     }
   };
 
+  // Verifies the 6-digit 2FA OTP to complete login
   const handleVerify2FA = async (e) => {
     if (e) e.preventDefault();
     if (!twoFactorOtp || twoFactorOtp.trim().length < 6) {
@@ -312,6 +320,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     }
   };
 
+  // Resends the 2FA verification code after cooldown
   const handleResend2FA = async () => {
     if (twoFactorCooldown > 0 || loading) return;
     setErrorMsg('');
@@ -332,6 +341,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     }
   };
 
+  // Sends a password reset OTP to the user's email
   const handleSendOtp = async (e) => {
     if (e) e.preventDefault();
     if (!recoveryEmail || !recoveryEmail.includes('@')) {
@@ -359,6 +369,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     }
   };
 
+  // Verifies the password reset OTP before allowing a new password
   const handleVerifyOtp = async (e) => {
     if (e) e.preventDefault();
     if (!otpCode || otpCode.trim().length < 6) {
@@ -385,6 +396,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
     }
   };
 
+  // Submits the new password to complete account recovery
   const handleChangePassword = async (e) => {
     if (e) e.preventDefault();
     setErrorMsg('');

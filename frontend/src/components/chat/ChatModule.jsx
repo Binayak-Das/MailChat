@@ -117,6 +117,7 @@ const EMOJI_CATEGORIES = [
   }
 ];
 
+// Formats a byte count into a readable file size (e.g. KB, MB)
 const formatFileSize = (bytes) => {
   if (!bytes) return '0 B';
   const k = 1024;
@@ -125,6 +126,7 @@ const formatFileSize = (bytes) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 };
 
+// Formats a user's last seen timestamp into a friendly string
 const formatLastSeen = (dateString) => {
   if (!dateString) return '';
   const date = new Date(dateString);
@@ -168,6 +170,7 @@ const formatLastSeen = (dateString) => {
   return `${monthStr} ${day}, ${date.getFullYear()} at ${timeStr}`;
 };
 
+// Returns a YYYY-MM-DD key in local time for grouping messages by date
 const getLocalDateKey = (dateInput) => {
   if (!dateInput) return '';
   const d = new Date(dateInput);
@@ -175,6 +178,7 @@ const getLocalDateKey = (dateInput) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// Formats a message date into "Today", "Yesterday", or a short date
 const formatChatDateLabel = (dateInput) => {
   if (!dateInput) return '';
   const d = new Date(dateInput);
@@ -191,6 +195,7 @@ const formatChatDateLabel = (dateInput) => {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+// Formats a chat's latest message timestamp for the sidebar list
 const formatChatListTimestamp = (dateInput) => {
   if (!dateInput) return '';
   const d = new Date(dateInput);
@@ -210,11 +215,13 @@ const formatChatListTimestamp = (dateInput) => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+// Renders modal content into document.body using a React portal
 const ModalPortal = ({ children }) => {
   if (typeof document === 'undefined') return null;
   return createPortal(children, document.body);
 };
 
+// Real-time chat workspace supporting 1:1 chats, groups, contacts, and MailChat AI
 export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   const navigate = useNavigate();
   const token = cookieStorage.getItem('mailchat_token');
@@ -332,6 +339,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   }, [activeChat]);
 
   useEffect(() => {
+    // Closes open emoji pickers and action menus when clicking outside
     const handleClickOutside = (e) => {
       if (emojiPickerRef.current && !emojiPickerRef.current.contains(e.target)) {
         setShowEmojiPicker(false);
@@ -349,6 +357,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     };
   }, []);
 
+  // Smoothly scrolls the message list to the bottom
   const scrollToBottom = (behavior = 'smooth') => {
     messagesEndRef.current?.scrollIntoView({ behavior });
   };
@@ -376,6 +385,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     };
   }, []);
 
+  // Stops active browser speech-to-text recognition
   const stopVoiceRecognition = useCallback(() => {
     if (speechRecognitionRef.current) {
       try {
@@ -388,6 +398,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setIsListening(false);
   }, []);
 
+  // Starts or stops voice-to-text dictation in the message input
   const handleToggleVoiceRecognition = async () => {
     if (isListening) {
       stopVoiceRecognition();
@@ -423,6 +434,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     }
 
+    // Configures and starts the Web Speech API recognition instance
     const startRecognition = (useDefaultLang = false) => {
       if (speechRecognitionRef.current) {
         try {
@@ -492,6 +504,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Extracts display name, online status, avatar, and partner info for a chat
   const getChatDetails = useCallback((chat) => {
     if (!chat) return { name: 'Chat', isOnline: false, subtitle: '', avatarInitials: 'CH', partner: null };
 
@@ -541,6 +554,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     };
   }, [currentUserId, onlineUsers, userStatuses]);
 
+  // Fetches all chat conversations and updates the unread message count
   const loadChats = useCallback(async (silent = false) => {
     if (!token) return;
     if (!silent) setLoadingChats(true);
@@ -564,6 +578,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     if (onUnreadCountChange) onUnreadCountChange(totalUnread);
   }, [chats, onUnreadCountChange]);
 
+  // Loads saved contacts and blocked users from the backend
   const loadContactsData = useCallback(async () => {
     if (!token) return;
     try {
@@ -578,6 +593,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   }, [token]);
 
+  // Searches and loads users available for direct chats or group creation
   const loadAllUsersForGroup = useCallback(async (search = '') => {
     if (!token) return;
     try {
@@ -609,14 +625,17 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     const socket = initSocket(user);
     socket.emit('get_online_users');
 
+    // Requests the online users list once the socket connects
     const handleConnected = () => {
       socket.emit('get_online_users');
     };
 
+    // Updates the list of currently online user IDs
     const handleOnlineUsers = (usersList) => {
       setOnlineUsers(usersList);
     };
 
+    // Updates a user's online/offline status and last-seen timestamp
     const handleUserPresence = (data) => {
       if (data?.onlineUsers) {
         setOnlineUsers(data.onlineUsers);
@@ -632,6 +651,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     };
 
+    // Joins a newly created chat room and adds it to the chat list
     const handleNewChat = (newChat) => {
       if (!newChat) return;
       const newChatId = (newChat._id || newChat.id)?.toString();
@@ -648,6 +668,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       loadChats(true);
     };
 
+    // Handles an incoming chat message, plays alerts, and updates unread counts
     const handleMessageReceived = (newMessage) => {
       if (!newMessage) return;
       const senderId = (newMessage.sender?._id || newMessage.sender?.id || newMessage.sender)?.toString();
@@ -718,6 +739,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       });
     };
 
+    // Updates an existing chat in the list when group details change
     const handleChatUpdated = (updatedChat) => {
       if (!updatedChat) return;
       const cid = (updatedChat._id || updatedChat.id)?.toString();
@@ -734,6 +756,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       loadChats(true);
     };
 
+    // Marks a sent message as delivered when the recipient receives it
     const handleMessageDelivered = ({ messageId, userId }) => {
       setMessages((prev) =>
         prev.map((m) => {
@@ -747,6 +770,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       );
     };
 
+    // Marks messages in the active chat as read when the recipient views them
     const handleMessagesRead = ({ chatId, userId }) => {
       if (activeChatRef.current?._id?.toString() === chatId?.toString()) {
         setMessages((prev) =>
@@ -759,6 +783,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     };
 
+    // Replaces an edited message in the current conversation view
     const handleMessageUpdated = (updatedMessage) => {
       const updatedId = (updatedMessage._id || updatedMessage.id)?.toString();
       setMessages((prev) =>
@@ -766,6 +791,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       );
     };
 
+    // Marks a deleted message as removed in the current conversation view
     const handleMessageDeleted = ({ messageId }) => {
       setMessages((prev) =>
         prev.map((m) => {
@@ -782,6 +808,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       );
     };
 
+    // Shows notifications and updates the list on group membership changes
     const handleGroupActivity = ({ title, message, chat }) => {
       const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
       if (audioPref !== 'false') playWhatsAppNotificationSound();
@@ -796,6 +823,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     };
 
+    // Adds a user's name to the typing indicator for the active chat
     const handleTyping = ({ room, user: typingUser }) => {
       if (room === activeChatRef.current?._id?.toString()) {
         if (typingUser?.name && typingUser?.id !== currentUserId) {
@@ -804,6 +832,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     };
 
+    // Removes a user's name from the typing indicator
     const handleStopTyping = ({ room, user: typingUser }) => {
       if (room === activeChatRef.current?._id?.toString()) {
         if (typingUser?.name) {
@@ -816,19 +845,23 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       }
     };
 
+    // Updates emoji reactions on a message in real time
     const handleReactionUpdated = (updatedMessage) => {
       setMessages((prev) =>
         prev.map((m) => ((m._id || m.id) === (updatedMessage._id || updatedMessage.id) ? updatedMessage : m))
       );
     };
 
+    // Refreshes contacts and blocked list when block status changes
     const handleBlockStatusChanged = () => {
       loadContactsData();
     };
 
+    // Syncs a user's updated name or avatar across chats, contacts, and messages
     const handleUserUpdated = (updatedUser) => {
       const uid = (updatedUser?._id || updatedUser?.id || updatedUser?.uid || '').toString();
       if (!uid) return;
+      // Updates a user object if its ID matches the updated user
       const patchUser = (u) => {
         if (!u || typeof u !== 'object') return u;
         const id = (u._id || u.id || u.uid || '').toString();
@@ -941,6 +974,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setShowEmojiPicker(false);
 
     let isMounted = true;
+    // Fetches message history for the selected chat
     const loadMessages = async () => {
       setLoadingMessages(true);
       try {
@@ -975,6 +1009,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   }, [isCurrentAiChat, aiMessages]);
 
+  // Reads selected attachment files (up to 10MB) into base64 data
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -1007,10 +1042,12 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     if (e.target) e.target.value = '';
   };
 
+  // Removes a staged attachment before sending
   const removeAttachment = (idxToRemove) => {
     setAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
+  // Inserts an emoji at the cursor position in the message input
   const handleInsertEmoji = (emoji) => {
     const input = messageInputRef.current;
     if (!input) {
@@ -1028,6 +1065,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }, 0);
   };
 
+  // Updates message input and emits typing/stop-typing socket events
   const handleInputChange = (e) => {
     setMessageInput(e.target.value);
 
@@ -1064,6 +1102,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     )
   );
 
+  // Sends a question to the built-in MailChat AI assistant and appends its reply
   const sendAiQuery = (rawText) => {
     const trimmed = rawText.trim();
     if (!trimmed || aiTyping) return;
@@ -1109,6 +1148,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }, 260);
   };
 
+  // Clears the MailChat AI conversation back to the welcome message
   const handleResetAiChat = () => {
     if (aiTypingTimerRef.current) {
       clearTimeout(aiTypingTimerRef.current);
@@ -1130,6 +1170,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setShowAiSuggestions(true);
   };
 
+  // Sends a chat message (or routes to AI / edit save) with optimistic UI update
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (isCurrentAiChat) {
@@ -1236,6 +1277,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Puts a message into edit mode in the input box
   const handleStartEdit = (message) => {
     setEditingMessage(message);
     setMessageInput(message.content || '');
@@ -1244,11 +1286,13 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setTimeout(() => messageInputRef.current?.focus(), 50);
   };
 
+  // Cancels editing a message and clears the input
   const handleCancelEdit = () => {
     setEditingMessage(null);
     setMessageInput('');
   };
 
+  // Saves the edited message text to the server and broadcasts the update
   const handleSaveEdit = async () => {
     if (!editingMessage) return;
     if (!messageInput.trim()) {
@@ -1273,6 +1317,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Deletes a message after confirmation and broadcasts the deletion
   const handleDeleteMessage = async (messageId) => {
     if (!window.confirm('Are you sure you want to delete this message?')) return;
     try {
@@ -1293,6 +1338,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Sets a message as the target for a threaded reply
   const handleStartReply = (message) => {
     setReplyingTo(message);
     setEditingMessage(null);
@@ -1300,6 +1346,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setTimeout(() => messageInputRef.current?.focus(), 50);
   };
 
+  // Opens the forward modal for a selected message
   const handleStartForward = (message) => {
     setForwardingMessage(message);
     setForwardTargetIds([]);
@@ -1308,6 +1355,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setActiveMessageActionId(null);
   };
 
+  // Forwards the selected message to all chosen target chats
   const handleExecuteForward = async () => {
     if (!forwardingMessage || forwardTargetIds.length === 0) return;
     setForwardLoading(true);
@@ -1325,6 +1373,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Toggles an emoji reaction on a message and broadcasts it
   const handleReaction = async (messageId, emoji) => {
     try {
       const data = await toggleMessageReaction(token, messageId, emoji);
@@ -1343,6 +1392,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Adds a user to the saved contacts list
   const handleAddContact = async (targetUserId) => {
     try {
       const res = await addContact(token, targetUserId);
@@ -1353,6 +1403,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Removes a user from the saved contacts list
   const handleRemoveContact = async (targetUserId) => {
     try {
       const res = await removeContact(token, targetUserId);
@@ -1363,6 +1414,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Blocks a user after confirmation
   const handleBlockUser = async (targetUserId) => {
     if (!window.confirm('Block this user? You will not receive messages from them.')) return;
     try {
@@ -1375,6 +1427,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Unblocks a previously blocked user
   const handleUnblockUser = async (targetUserId) => {
     try {
       const res = await unblockUser(token, targetUserId);
@@ -1386,6 +1439,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Opens the report-user modal for the selected user
   const handleOpenReportModal = (targetUser) => {
     setReportingUser(targetUser);
     setReportReason('Spam');
@@ -1393,6 +1447,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setChatHeaderMenuOpen(false);
   };
 
+  // Submits a moderation report against the selected user
   const handleSubmitReport = async (e) => {
     e.preventDefault();
     if (!reportingUser) return;
@@ -1413,6 +1468,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Searches users by name or email for adding contacts
   const handleSearchUsers = async (q) => {
     setContactSearchQuery(q);
     if (!q.trim()) {
@@ -1430,12 +1486,14 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Opens the modal to start a new 1-on-1 chat
   const openNewDirectModal = () => {
     setContactSearch('');
     loadAllUsersForGroup('');
     setShowNewDirectModal(true);
   };
 
+  // Opens the modal to create a new group chat
   const openNewGroupModal = () => {
     setContactSearch('');
     setSelectedMembers([]);
@@ -1445,6 +1503,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setShowNewGroupModal(true);
   };
 
+  // Opens or creates a 1-on-1 chat with the selected user
   const handleStartDirectChat = async (targetUserId) => {
     try {
       const data = await accessOrCreateChat(token, targetUserId);
@@ -1468,6 +1527,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Creates a new group chat with the selected members
   const handleCreateGroup = async (e) => {
     e.preventDefault();
     if (!groupName.trim()) {
@@ -1507,6 +1567,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Renames the currently active group chat
   const handleRenameGroup = async () => {
     if (!newGroupName.trim() || !activeChat) return;
     if (!isGroupAdmin && user?.role !== 'admin') {
@@ -1533,6 +1594,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Adds a selected user to the active group chat
   const handleAddMemberToGroup = async () => {
     if (!addingMemberUserId || !activeChat) return;
     try {
@@ -1555,6 +1617,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Removes a member from the active group chat
   const handleRemoveMember = async (userIdToRemove) => {
     if (!activeChat) return;
     try {
@@ -1576,6 +1639,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     }
   };
 
+  // Removes the current user from the active group chat
   const handleLeaveGroup = async () => {
     if (!activeChat) return;
     if (!window.confirm('Are you sure you want to leave this group?')) return;

@@ -66,6 +66,7 @@ import {
   getPushPermission,
 } from "../services/pushNotification";
 
+// Admin dashboard for managing users, reports, platform activity, mail, chats, and settings
 export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   const { module } = useParams();
   const navigate = useNavigate();
@@ -109,6 +110,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     return () => clearTimeout(timer);
   }, [twoFactorCooldown]);
 
+  // Returns a fresh Firebase ID token or falls back to the stored session token
   const getFreshSessionToken = async () => {
     if (auth.currentUser) {
       try {
@@ -122,6 +124,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     return cookieStorage.getItem("mailchat_token");
   };
 
+  // Sends a 6-digit OTP to start enabling two-factor authentication
   const handleStart2faSetup = async () => {
     const token = await getFreshSessionToken();
     if (!token) return;
@@ -142,6 +145,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Verifies the setup OTP and enables two-factor authentication
   const handleConfirmEnable2fa = async (e) => {
     if (e) e.preventDefault();
     if (!twoFactorSetupOtp || twoFactorSetupOtp.trim().length < 6) {
@@ -168,6 +172,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Disables two-factor authentication for the admin account
   const handleConfirmDisable2fa = async () => {
     const token = await getFreshSessionToken();
     if (!token) return;
@@ -187,6 +192,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Opens either the 2FA setup or disable confirmation modal
   const handleToggle2fa = () => {
     if (user.twoFactorEnabled) {
       setShow2faDisableModal(true);
@@ -211,6 +217,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   const [toast, setToast] = useState(null);
   const toastTimeoutRef = useRef(null);
 
+  // Displays a temporary toast message in the admin dashboard
   const showToast = useCallback((message, type = "info") => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     setToast({ message, type, id: Date.now() });
@@ -237,6 +244,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   }, [isDark]);
 
   useEffect(() => {
+    // Closes the admin profile dropdown when clicking outside
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setUserDropdownOpen(false);
@@ -274,6 +282,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     return saved !== null ? saved === "true" : true;
   });
 
+  // Requests permission and toggles desktop push notifications
   const handleTogglePushNotifications = async () => {
     if (pushPermission !== "granted") {
       const result = await requestPushPermission();
@@ -301,6 +310,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Toggles desktop notification sound alerts
   const toggleDesktopAudioAlerts = () => {
     setDesktopAudioAlerts((prev) => {
       const next = !prev;
@@ -312,6 +322,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     });
   };
 
+  // Toggles email summary notifications
   const toggleEmailNotifications = () => {
     setEmailNotifications((prev) => {
       const next = !prev;
@@ -321,6 +332,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     });
   };
 
+  // Toggles high-priority admin alerts
   const toggleAdminPriorityAlerts = () => {
     setAdminPriorityAlerts((prev) => {
       const next = !prev;
@@ -332,6 +344,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     });
   };
 
+  // Triggers a test sound and desktop notification
   const handleSendTestNotification = async () => {
     let perm = pushPermission;
     if (perm !== "granted") {
@@ -360,6 +373,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     );
   };
 
+  // Fetches all users and their online presence status
   const fetchUsers = useCallback(async () => {
     if (!token) return;
     setLoading(true);
@@ -380,6 +394,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   }, [token]);
 
+  // Fetches platform-wide activity statistics
   const fetchActivity = useCallback(async () => {
     if (!token) return;
     setLoadingActivity(true);
@@ -393,6 +408,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   }, [token]);
 
+  // Fetches moderation reports filtered by status
   const fetchReportsData = useCallback(async () => {
     if (!token) return;
     setLoadingReports(true);
@@ -408,6 +424,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
   const processedMessageIdsRef = useRef(new Set());
 
+  // Calculates the initial unread chat message count
   const fetchInitialChatsUnread = useCallback(async () => {
     if (!token) return;
     try {
@@ -439,6 +456,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     if (!user) return;
     const socket = initSocket(user);
 
+    // Alerts the admin when a new chat message arrives outside the Chats tab
     const handleChatActivity = ({ chatId, message }) => {
       if (message) {
         const msgId = (message._id || message.id)?.toString();
@@ -471,6 +489,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
       }
     };
 
+    // Alerts the admin and increments unread count when a new email arrives
     const handleNewEmail = (emailData) => {
       const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
       if (audioPref !== "false") playWhatsAppNotificationSound();
@@ -484,6 +503,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast(`New email received from ${emailData.sender}`, "info");
     };
 
+    // Alerts the admin and refreshes data when a new user report is filed
     const handleNewReport = (report) => {
       const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
       if (audioPref !== "false") playWhatsAppNotificationSound();
@@ -498,6 +518,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
       if (activeTab === "activity") fetchActivity();
     };
 
+    // Plays a sound and shows a toast/desktop alert for new notifications
     const handleNewNotification = (notif) => {
       const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
       if (audioPref !== "false") playWhatsAppNotificationSound();
@@ -508,11 +529,13 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast(`${notif.title}: ${notif.message}`, "info");
     };
 
+    // Refreshes the user list or activity stats when a user changes
     const handleUserUpdate = () => {
       if (activeTab === "users") fetchUsers();
       if (activeTab === "activity") fetchActivity();
     };
 
+    // Refreshes unread chat count when the admin reads messages
     const handleMessagesRead = ({ chatId, userId }) => {
       const myId = (user._id || user.id)?.toString();
       if (userId?.toString() === myId) {
@@ -520,10 +543,12 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
       }
     };
 
+    // Updates the list of online user IDs
     const handleOnlineUsers = (onlineList) => {
       if (Array.isArray(onlineList)) setOnlineUsers(onlineList);
     };
 
+    // Updates a single user's online status and last-seen timestamp
     const handleUserPresence = (data) => {
       if (data?.onlineUsers) setOnlineUsers(data.onlineUsers);
       if (data?.userId) {
@@ -575,6 +600,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     fetchInitialChatsUnread,
   ]);
 
+  // Changes a user's role (e.g. user, admin, pending)
   const handleRoleChange = async (userId, newRole) => {
     setUpdatingId(userId);
     setErrorMsg("");
@@ -591,6 +617,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Bans or unbans a user account after confirmation
   const handleToggleBan = async (targetUser) => {
     const isBanned = targetUser.status === "banned";
     const nextStatus = isBanned ? "active" : "banned";
@@ -618,6 +645,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Permanently deletes a user account after confirmation
   const handleDeleteUser = async (targetUser) => {
     if (
       !window.confirm(
@@ -639,6 +667,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Updates a moderation report's status and action taken
   const handleUpdateReport = async (reportId, status, actionTaken = "") => {
     setProcessingReportId(reportId);
     try {
@@ -659,6 +688,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Bans a reported user and marks the associated report as resolved
   const handleBanReportedAccount = async (report) => {
     const reportedId = report.reportedUser?._id || report.reportedUser?.id;
     if (!reportedId) return;
@@ -693,6 +723,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Saves the admin's updated display name
   const handleSaveProfile = async (e) => {
     if (e) e.preventDefault();
     if (!adminNameInput.trim()) {

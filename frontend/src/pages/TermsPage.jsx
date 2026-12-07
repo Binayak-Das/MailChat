@@ -4,6 +4,7 @@ import { MessageSquare, ArrowLeft, Sun, Moon } from 'lucide-react';
 import Footer from '../components/landing/Footer';
 import { getCookie, setCookie } from '../services/storage';
 
+// Renders the Terms of Service page with theme toggle support
 export default function TermsPage() {
   const [isDark, setIsDark] = useState(() => {
     const saved = getCookie('mailchat_theme');

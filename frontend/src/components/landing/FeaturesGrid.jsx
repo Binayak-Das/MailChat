@@ -9,6 +9,7 @@ import {
   CheckCircle
 } from 'lucide-react';
 
+// Renders the grid of core MailChat platform features
 export default function FeaturesGrid() {
   const features = [
     {

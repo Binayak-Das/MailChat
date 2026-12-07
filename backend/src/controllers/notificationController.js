@@ -1,5 +1,6 @@
 import Notification from '../models/Notification.js';
 
+// Format a timestamp into a relative label (e.g. "Just now", "5m ago")
 const formatNotificationTime = (dateObj) => {
   const d = new Date(dateObj);
   const now = new Date();
@@ -10,6 +11,7 @@ const formatNotificationTime = (dateObj) => {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
+// Fetch the latest 50 notifications for the current user
 export const getNotifications = async (req, res) => {
   try {
     const notifications = await Notification.find({ user: req.user._id })
@@ -39,6 +41,7 @@ export const getNotifications = async (req, res) => {
   }
 };
 
+// Mark all unread notifications for the current user as read
 export const markAllNotificationsRead = async (req, res) => {
   try {
     await Notification.updateMany(

@@ -2,6 +2,7 @@ import { cookieStorage } from './storage';
 
 let lastSoundPlayedAt = 0;
 
+// Plays a short two-tone notification sound using the Web Audio API
 export const playWhatsAppNotificationSound = () => {
   const audioEnabled = cookieStorage.getItem('mailchat_pref_audio_alerts') !== 'false';
   if (!audioEnabled) return;
@@ -15,6 +16,7 @@ export const playWhatsAppNotificationSound = () => {
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
 
+    // Plays a single marimba-like tone with an overtone
     const playMarimbaPulse = (freq, startTime, duration, volume) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -44,6 +46,7 @@ export const playWhatsAppNotificationSound = () => {
       overtone.stop(startTime + duration);
     };
 
+    // Schedules the two notification tones and closes the audio context afterward
     const triggerTone = () => {
       const now = ctx.currentTime;
       playMarimbaPulse(784, now, 0.08, 0.28);

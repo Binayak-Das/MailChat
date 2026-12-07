@@ -38,6 +38,7 @@ const allowedOrigins = [
   process.env.CLIENT_URL,
 ].filter(Boolean);
 
+// Check whether a request origin is allowed by CORS
 const isOriginAllowed = (origin) => {
   if (!origin) return true;
   if (allowedOrigins.includes(origin)) return true;
@@ -125,6 +126,7 @@ app.use((err, req, res, next) => {
   });
 });
 
+// Clean up disconnected sockets and mark users offline if no active sockets remain
 const pruneDeadSockets = () => {
   let changed = false;
   for (const [userId, socketSet] of onlineUsers.entries()) {
@@ -439,6 +441,7 @@ io.on("connection", (socket) => {
   // ==========================================
   // GOOGLE MEET / WEBRTC SIGNALING EVENTS
   // ==========================================
+// Return or initialize the in-memory room state for a meeting code
   const getOrCreateLiveRoom = (code) => {
     if (!activeMeetings.has(code)) {
       activeMeetings.set(code, {
@@ -449,6 +452,7 @@ io.on("connection", (socket) => {
     return activeMeetings.get(code);
   };
 
+// Remove a socket from a meeting's waiting room or participant list and notify others
   const leaveMeetingRoom = (code, targetSocket) => {
     if (!code) return;
     const room = activeMeetings.get(code);
@@ -863,6 +867,7 @@ io.on("connection", (socket) => {
   });
 });
 
+// Periodically ping /api/health to keep Render free-tier instances awake
 const startKeepAlive = () => {
   const serviceUrl =
     process.env.RENDER_EXTERNAL_URL ||
@@ -880,6 +885,7 @@ const startKeepAlive = () => {
   }, PING_INTERVAL_MS);
 };
 
+// Connect to MongoDB, start the HTTP/Socket.IO server, and enable keep-alive
 const startServer = async () => {
   try {
     await connectDB();

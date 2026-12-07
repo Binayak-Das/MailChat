@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldCheck, Zap, MessageSquare, Users } from 'lucide-react';
 
+// Renders the platform metrics and highlights banner
 export default function MetricsBanner() {
   const metrics = [
     {

@@ -2,6 +2,7 @@
 const COOKIE_CONSENT_KEY = 'mailchat_cookie_consent';
 const ESSENTIAL_KEYS = ['mailchat_token', 'mailchat_user', COOKIE_CONSENT_KEY];
 
+// Reads and decodes a cookie value by name
 export function getCookie(name) {
   if (typeof document === 'undefined') return null;
   const nameEQ = encodeURIComponent(name) + '=';
@@ -21,6 +22,7 @@ export function getCookie(name) {
   return null;
 }
 
+// Saves a cookie with expiration, path, and security flags
 export function setCookie(name, value, days = 30, options = {}) {
   if (typeof document === 'undefined') return;
 
@@ -40,12 +42,14 @@ export function setCookie(name, value, days = 30, options = {}) {
   document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(stringValue)}${expires}; path=${path}; SameSite=${sameSite}${secureFlag}`;
 }
 
+// Deletes a cookie by setting its expiration date in the past
 export function removeCookie(name, options = {}) {
   if (typeof document === 'undefined') return;
   const path = options.path || '/';
   document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${path}; SameSite=Lax`;
 }
 
+// Returns an object containing all current browser cookies
 export function getAllCookies() {
   if (typeof document === 'undefined') return {};
   const cookies = {};
@@ -63,20 +67,24 @@ export function getAllCookies() {
   return cookies;
 }
 
+// Gets the user's saved cookie consent choice
 export function getCookieConsent() {
   return getCookie(COOKIE_CONSENT_KEY);
 }
 
+// Checks whether the user has already accepted or declined cookies
 export function hasAnsweredCookieConsent() {
   const consent = getCookieConsent();
   return consent !== null && consent !== undefined && consent !== '';
 }
 
+// Checks if non-essential preference cookies are allowed
 export function arePreferenceCookiesAllowed() {
   const consent = getCookieConsent();
   return consent === 'accepted';
 }
 
+// Saves the user's cookie consent choice and updates preference cookies
 export function setCookieConsent(status, preferences = {}) {
   setCookie(COOKIE_CONSENT_KEY, status, 365);
 
@@ -100,6 +108,7 @@ export function setCookieConsent(status, preferences = {}) {
   }
 }
 
+// Clears cookie consent and removes all saved preference cookies
 export function revokeCookieConsent() {
   removeCookie(COOKIE_CONSENT_KEY);
   removeCookie('mailchat_pref_audio_alerts');
@@ -111,6 +120,7 @@ export function revokeCookieConsent() {
   }
 }
 
+// Moves legacy localStorage values into cookies and clears localStorage
 export function migrateAndPurgeLocalStorage() {
   if (typeof window === 'undefined' || !window.localStorage) return;
 
@@ -143,11 +153,14 @@ export function migrateAndPurgeLocalStorage() {
   }
 }
 
+// Cookie-backed storage wrapper with a localStorage-like API
 export const cookieStorage = {
+  // Gets a stored value by key
   getItem(key) {
     return getCookie(key);
   },
 
+  // Stores a value if it is essential or cookie consent was granted
   setItem(key, value) {
     const isEssential = ESSENTIAL_KEYS.includes(key);
     const consent = getCookieConsent();
@@ -164,6 +177,7 @@ export const cookieStorage = {
     }
   },
 
+  // Removes a stored value from cookies and localStorage
   removeItem(key) {
     removeCookie(key);
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -173,6 +187,7 @@ export const cookieStorage = {
     }
   },
 
+  // Clears all MailChat cookies and localStorage data
   clear() {
     const cookies = getAllCookies();
     Object.keys(cookies).forEach((key) => {

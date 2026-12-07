@@ -6,6 +6,7 @@ import {
   hasAnsweredCookieConsent
 } from '../../services/storage';
 
+// Renders the cookie consent banner and handles user accept/decline choices
 export default function CookieBanner({ forceOpen = false, onCloseModal }) {
   const [isVisible, setIsVisible] = useState(() => {
     return !hasAnsweredCookieConsent() || forceOpen;
@@ -18,6 +19,7 @@ export default function CookieBanner({ forceOpen = false, onCloseModal }) {
   }, [forceOpen]);
 
   useEffect(() => {
+    // Opens the cookie banner when triggered from footer or policy pages
     const handleOpen = () => {
       setIsVisible(true);
     };
@@ -26,12 +28,14 @@ export default function CookieBanner({ forceOpen = false, onCloseModal }) {
     return () => window.removeEventListener('mailchat_open_cookie_preferences', handleOpen);
   }, []);
 
+  // Saves full cookie consent and hides the banner
   const handleAccept = () => {
     setCookieConsent('accepted');
     setIsVisible(false);
     if (onCloseModal) onCloseModal();
   };
 
+  // Saves essential-only cookie consent and hides the banner
   const handleDecline = () => {
     setCookieConsent('essential');
     setIsVisible(false);

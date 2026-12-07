@@ -6,11 +6,13 @@ import { uploadProfileAvatar, removeProfileAvatar } from '../../services/api';
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+// Estimates the byte size of a base64 data URL
 function dataUrlByteSize(dataUrl) {
   const base64 = dataUrl.split(',')[1] || '';
   return (base64.length * 3) / 4;
 }
 
+// Reads an image File object into a base64 data URL string
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -20,6 +22,7 @@ function readFileAsDataUrl(file) {
   });
 }
 
+// Resizes and compresses an image file until it fits under 5MB
 function compressImageUnder5MB(file) {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
@@ -91,6 +94,7 @@ export default function ProfileAvatarEditor({
       ? 'bg-indigo-600 text-white'
       : 'bg-blue-600 text-white';
 
+  // Validates, compresses if needed, and uploads the selected avatar image
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -126,6 +130,7 @@ export default function ProfileAvatarEditor({
     }
   };
 
+  // Deletes the user's current profile picture
   const handleRemove = async () => {
     if (!hasAvatar || busy) return;
     setRemoving(true);

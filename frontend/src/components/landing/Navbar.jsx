@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import UserAvatar from '../common/UserAvatar';
 
+// Renders the top navigation bar with theme toggle, user menu, and mobile drawer
 export default function Navbar({
   isDark,
   setIsDark,
@@ -35,6 +36,7 @@ export default function Navbar({
   ];
 
   useEffect(() => {
+    // Closes the user profile dropdown when clicking outside of it
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setUserDropdownOpen(false);
@@ -44,6 +46,7 @@ export default function Navbar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Returns up to two uppercase initials from a user's name
   const getInitials = (name) => {
     if (!name) return 'U';
     const parts = name.trim().split(' ');

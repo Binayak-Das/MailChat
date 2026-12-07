@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { MessageSquare } from 'lucide-react';
 
+// Renders the landing page footer with brand info and policy links
 export default function Footer() {
   return (
     <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 py-10 text-slate-500 dark:text-slate-400 text-xs transition-colors duration-200">

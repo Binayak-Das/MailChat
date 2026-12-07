@@ -7,6 +7,7 @@ import {
   pickUserFields
 } from '../utils/userStore.js';
 
+// Attach reporter and reportedUser profile details to a report document
 async function populateReport(reportDoc, idToken) {
   const report = reportDoc.toObject ? reportDoc.toObject() : reportDoc;
   const map = await getUsersMap([report.reporter, report.reportedUser], idToken);
@@ -28,6 +29,7 @@ async function populateReport(reportDoc, idToken) {
   };
 }
 
+// Submit a new abuse/account report and alert all admins
 export const createReport = async (req, res) => {
   try {
     const { reportedUserId, reason, details } = req.body;
@@ -91,6 +93,7 @@ export const createReport = async (req, res) => {
   }
 };
 
+// Fetch all user reports with optional status filtering (admin)
 export const getAllReports = async (req, res) => {
   try {
     const { status } = req.query;
@@ -130,6 +133,7 @@ export const getAllReports = async (req, res) => {
   }
 };
 
+// Update a report's status, action taken, and admin notes
 export const updateReportStatus = async (req, res) => {
   try {
     const { reportId } = req.params;

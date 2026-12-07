@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 
+// Get the sender email address from environment variables
 function getFromAddress() {
   let fromAddress = process.env.EMAIL_FROM || process.env.EMAIL_USER || '';
   if (typeof fromAddress === 'string') {
@@ -8,6 +9,7 @@ function getFromAddress() {
   return fromAddress || process.env.EMAIL_USER;
 }
 
+// Create a Nodemailer SMTP transporter for the given port
 function createSmtpTransporter(port = 465, secure = true) {
   const emailUser = process.env.EMAIL_USER?.trim();
   const emailPass = process.env.EMAIL_PASS?.trim();
@@ -31,6 +33,7 @@ function createSmtpTransporter(port = 465, secure = true) {
   });
 }
 
+// Send email using Resend or Brevo HTTPS API if configured
 async function sendViaHttpsApi({ from, to, subject, text, html }) {
   if (process.env.RESEND_API_KEY) {
     const res = await fetch('https://api.resend.com/emails', {
@@ -76,6 +79,7 @@ async function sendViaHttpsApi({ from, to, subject, text, html }) {
   return null;
 }
 
+// Send email via HTTPS API first, falling back to SMTP ports 465/587
 async function sendMailWithFallback({ to, subject, text, html }) {
   const from = getFromAddress();
 
@@ -113,6 +117,7 @@ async function sendMailWithFallback({ to, subject, text, html }) {
   );
 }
 
+// Build HTML email template for password reset OTP
 export function getOtpEmailTemplate(otp, recipientEmail) {
   return `
 <!DOCTYPE html>
@@ -301,6 +306,7 @@ export function getOtpEmailTemplate(otp, recipientEmail) {
   `;
 }
 
+// Build HTML email template for 2FA login verification OTP
 export function getTwoFactorOtpEmailTemplate(otp, recipientEmail, action = 'Login Verification') {
   return `
 <!DOCTYPE html>
@@ -447,6 +453,7 @@ export function getTwoFactorOtpEmailTemplate(otp, recipientEmail, action = 'Logi
   `;
 }
 
+// Send a password reset OTP email to the user
 export async function sendPasswordResetOtpEmail(to, otp) {
   const html = getOtpEmailTemplate(otp, to);
   return sendMailWithFallback({
@@ -457,6 +464,7 @@ export async function sendPasswordResetOtpEmail(to, otp) {
   });
 }
 
+// Send a two-factor authentication OTP email to the user
 export async function sendTwoFactorOtpEmail(to, otp, action = 'Login Verification') {
   const html = getTwoFactorOtpEmailTemplate(otp, to, action);
   return sendMailWithFallback({

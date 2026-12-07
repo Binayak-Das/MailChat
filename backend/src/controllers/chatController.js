@@ -3,6 +3,7 @@ import Message from '../models/Message.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
 import { getUserById, getAllUsers, hydrateChats } from '../utils/userStore.js';
 
+// Find an existing 1-on-1 chat with a user or create a new one
 export const accessChat = async (req, res) => {
   try {
     const { userId } = req.body;
@@ -79,6 +80,7 @@ export const accessChat = async (req, res) => {
   }
 };
 
+// Fetch all chats for the current user along with unread message counts
 export const fetchChats = async (req, res) => {
   try {
     const rawChats = await Chat.find({
@@ -117,6 +119,7 @@ export const fetchChats = async (req, res) => {
   }
 };
 
+// Search active users that the current user can chat with
 export const getChatUsers = async (req, res) => {
   try {
     const search = (req.query.search || '').toLowerCase().trim();
@@ -147,6 +150,7 @@ export const getChatUsers = async (req, res) => {
   }
 };
 
+// Create a new group chat, join members to its socket room, and notify them
 export const createGroupChat = async (req, res) => {
   try {
     let { name, users, description } = req.body;
@@ -233,6 +237,7 @@ export const createGroupChat = async (req, res) => {
   }
 };
 
+// Rename an existing group chat (group admin or platform admin only)
 export const renameGroup = async (req, res) => {
   try {
     const { chatId, chatName } = req.body;
@@ -318,6 +323,7 @@ export const renameGroup = async (req, res) => {
   }
 };
 
+// Add a new user to an existing group chat and notify them
 export const addToGroup = async (req, res) => {
   try {
     const { chatId, userId } = req.body;
@@ -403,6 +409,7 @@ export const addToGroup = async (req, res) => {
   }
 };
 
+// Remove a user from a group chat (or disband if empty)
 export const removeFromGroup = async (req, res) => {
   try {
     const { chatId, userId } = req.body;

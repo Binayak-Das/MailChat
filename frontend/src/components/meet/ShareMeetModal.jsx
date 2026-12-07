@@ -16,6 +16,7 @@ import {
 import { fetchChats, getChatUsers, accessOrCreateChat, shareMeetingToChats } from '../../services/api';
 import { cookieStorage } from '../../services/storage';
 
+// Modal for sharing a meeting link or code to chats, groups, or users
 export default function ShareMeetModal({
   isOpen,
   onClose,
@@ -67,6 +68,7 @@ export default function ShareMeetModal({
     }
   }, [isOpen]);
 
+  // Returns display name, subtitle, and group flag for a chat item
   const getChatDisplay = (chat) => {
     if (chat.isGroupChat) {
       return {
@@ -123,6 +125,7 @@ export default function ShareMeetModal({
     });
   }, [allUsers, existingPartnerIds, searchQuery, currentUserId]);
 
+  // Toggles selection of a chat in the share list
   const toggleChat = (chatId) => {
     setSelectedChatIds((prev) =>
       prev.includes(chatId)
@@ -131,6 +134,7 @@ export default function ShareMeetModal({
     );
   };
 
+  // Toggles selection of a user in the share list
   const toggleUser = (userId) => {
     setSelectedUserIds((prev) =>
       prev.includes(userId)
@@ -139,6 +143,7 @@ export default function ShareMeetModal({
     );
   };
 
+  // Copies the meeting link or code to the clipboard
   const handleCopy = async (text, type) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -155,6 +160,7 @@ export default function ShareMeetModal({
     }
   };
 
+  // Sends the meeting invite to all selected chats and users
   const handleShare = async () => {
     if ((selectedChatIds.length === 0 && selectedUserIds.length === 0) || !meetingCode) return;
     setSending(true);

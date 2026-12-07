@@ -10,6 +10,7 @@ import {
   revokeCookieConsent
 } from '../services/storage';
 
+// Renders the Cookie Policy page with interactive cookie consent controls
 export default function CookiePolicyPage() {
   const [isDark, setIsDark] = useState(() => {
     const saved = getCookie('mailchat_theme');
@@ -33,6 +34,7 @@ export default function CookiePolicyPage() {
     }
   }, [isDark]);
 
+  // Updates or resets the user's cookie consent preference
   const handleUpdateConsent = (status) => {
     if (status === 'accepted') {
       setCookieConsent('accepted', { theme: isDark ? 'dark' : 'light' });

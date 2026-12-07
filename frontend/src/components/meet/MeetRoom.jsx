@@ -52,6 +52,7 @@ const ICE_SERVERS = {
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '👏', '🎉', '🔥'];
 
+// Renders an individual participant's video stream or avatar tile
 function VideoTile({
   stream,
   name,
@@ -160,6 +161,7 @@ function VideoTile({
   );
 }
 
+// Main video meeting room component handling lobby, WebRTC calls, chat, and polls
 export default function MeetRoom({ user }) {
   const { code } = useParams();
   const navigate = useNavigate();
@@ -246,6 +248,7 @@ export default function MeetRoom({ user }) {
     }
   }, [activePanel]);
 
+  // Shows a temporary toast notification in the meeting room
   const showToast = useCallback((text, type = 'info') => {
     setToastMsg({ text, type });
     setTimeout(() => setToastMsg(null), 3500);
@@ -297,6 +300,7 @@ export default function MeetRoom({ user }) {
       });
   }, [token, meetingCode]);
 
+  // Stops all local camera, mic, screen share, and peer connections
   const stopAllMedia = useCallback(() => {
     mediaStoppedRef.current = true;
     if (localStreamRef.current) {
@@ -321,6 +325,7 @@ export default function MeetRoom({ user }) {
   }, []);
 
   // Initialize local camera/mic in lobby
+  // Requests camera and microphone access and sets up the local media stream
   const startLocalMedia = useCallback(async (audioId = '', videoId = '') => {
     if (mediaStoppedRef.current) return;
     try {
@@ -419,6 +424,7 @@ export default function MeetRoom({ user }) {
   useEffect(() => {
     mediaStoppedRef.current = false;
     startLocalMedia();
+    // Ensures media tracks are stopped when closing or leaving the tab
     const handleBeforeUnload = () => stopAllMedia();
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
@@ -467,6 +473,7 @@ export default function MeetRoom({ user }) {
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
 
+      // Samples microphone volume on each animation frame to show speaking status
       const tick = () => {
         analyser.getByteFrequencyData(data);
         let sum = 0;
@@ -530,6 +537,7 @@ export default function MeetRoom({ user }) {
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Caps outgoing video bitrate and framerate on a peer connection
   const applyVideoBitrateCap = useCallback((pc, maxBitrate = 600000) => {
     try {
       const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
@@ -548,6 +556,7 @@ export default function MeetRoom({ user }) {
   }, []);
 
   // WebRTC Peer Connection helper
+  // Creates and configures a WebRTC peer connection for a remote participant
   const createPeerConnection = useCallback((targetSocketId, isInitiator) => {
     if (peerConnectionsRef.current.has(targetSocketId)) {
       return peerConnectionsRef.current.get(targetSocketId);
@@ -650,6 +659,7 @@ export default function MeetRoom({ user }) {
     return pc;
   }, [applyVideoBitrateCap]);
 
+  // Closes and cleans up a peer connection when a participant leaves
   const closePeerConnection = useCallback((targetSocketId) => {
     const pc = peerConnectionsRef.current.get(targetSocketId);
     if (pc) {
@@ -667,6 +677,7 @@ export default function MeetRoom({ user }) {
   }, []);
 
   // Join Meeting
+  // Emits a join-room event with current user and media state
   const handleJoinMeeting = () => {
     const s = initSocket(user);
     socketRef.current = s;
@@ -688,20 +699,24 @@ export default function MeetRoom({ user }) {
     const s = initSocket(user);
     socketRef.current = s;
 
+    // Moves the user into the waiting room until admitted by the host
     const onWaitingAdmission = () => {
       setPhase('waiting');
     };
 
+    // Shows an error screen if joining the meeting fails
     const onJoinError = ({ message }) => {
       setErrorMessage(message || 'Cannot join meeting');
       setPhase('error');
     };
 
+    // Shows an error screen if the host denies the join request
     const onJoinDenied = ({ message }) => {
       setErrorMessage(message || 'Host declined your join request.');
       setPhase('error');
     };
 
+    // Initializes room state and WebRTC connections after joining
     const onJoined = ({ meeting, participants: existing, waitingList: waiting }) => {
       const deduped = [];
       const seenUserIds = new Set([currentUserId]);
@@ -732,6 +747,7 @@ export default function MeetRoom({ user }) {
       });
     };
 
+    // Adds a newly joined participant and prepares a peer connection
     const onUserJoined = ({ participant }) => {
       if (!participant || participant.socketId === s.id) return;
       if (participant.userId === currentUserId) return;
@@ -746,6 +762,7 @@ export default function MeetRoom({ user }) {
       showToast(`${participant.name} joined the meeting`, 'info');
     };
 
+    // Removes a participant and closes their peer connection when they leave
     const onUserLeft = ({ socketId, name }) => {
       closePeerConnection(socketId);
       setParticipants((prev) => prev.filter((p) => p.socketId !== socketId));
@@ -753,6 +770,7 @@ export default function MeetRoom({ user }) {
       if (name) showToast(`${name} left the meeting`, 'info');
     };
 
+    // Handles incoming WebRTC offers, answers, and ICE candidates
     const onSignal = async ({ fromSocketId, signal, type }) => {
       try {
         let pc = peerConnectionsRef.current.get(fromSocketId);
@@ -810,6 +828,7 @@ export default function MeetRoom({ user }) {
       }
     };
 
+    // Updates a remote participant's mic, camera, screen share, or hand state
     const onMediaState = ({ socketId, audio, video, isScreenSharing: ss, handRaised: hr }) => {
       setParticipants((prev) =>
         prev.map((p) =>
@@ -826,6 +845,7 @@ export default function MeetRoom({ user }) {
       );
     };
 
+    // Displays a temporary floating emoji reaction on screen
     const onReaction = (reaction) => {
       setFloatingReactions((prev) => [...prev, { ...reaction, left: 15 + Math.random() * 70 }]);
       setTimeout(() => {
@@ -833,6 +853,7 @@ export default function MeetRoom({ user }) {
       }, 3200);
     };
 
+    // Appends a new in-meeting chat message and updates unread count
     const onChatMessage = (msg) => {
       setChatMessages((prev) => [...prev, msg]);
       if (activePanelRef.current !== 'chat' && msg.senderId !== currentUserId) {
@@ -840,18 +861,22 @@ export default function MeetRoom({ user }) {
       }
     };
 
+    // Updates the list of in-meeting polls
     const onPollsUpdated = ({ polls: nextPolls }) => {
       setPolls(nextPolls || []);
     };
 
+    // Updates the waiting room queue for the host
     const onWaitingRoomUpdated = ({ waitingList: list }) => {
       setWaitingList(list || []);
     };
 
+    // Syncs updated meeting settings such as lock or waiting room state
     const onSettingsUpdated = (settings) => {
       setMeetingInfo((prev) => (prev ? { ...prev, ...settings } : prev));
     };
 
+    // Mutes the local microphone when requested by the meeting host
     const onForceMute = ({ by }) => {
       if (localStreamRef.current) {
         localStreamRef.current.getAudioTracks().forEach((t) => {
@@ -863,16 +888,19 @@ export default function MeetRoom({ user }) {
       showToast(`${by || 'Host'} muted your microphone`, 'info');
     };
 
+    // Handles being removed from the meeting by the host
     const onRemoved = ({ message }) => {
       setErrorMessage(message || 'You were removed from the meeting.');
       setPhase('error');
     };
 
+    // Transitions the room to the ended state when the host closes the meeting
     const onEnded = ({ endedBy }) => {
       showToast(`Meeting ended by ${endedBy || 'Host'}`, 'info');
       setPhase('ended');
     };
 
+    // Rejoins the meeting room automatically if the socket reconnects
     const onReconnect = () => {
       if (phaseRef.current === 'in-call') {
         s.emit('meet:join-room', {
@@ -975,6 +1003,7 @@ export default function MeetRoom({ user }) {
     }
   };
 
+  // Finds the outgoing video RTP sender on a peer connection
   const getVideoSender = (pc) => {
     const byTrack = pc.getSenders().find((s) => s.track?.kind === 'video');
     if (byTrack) return byTrack;
@@ -985,6 +1014,7 @@ export default function MeetRoom({ user }) {
   };
 
   // Toggle Screen Share
+  // Stops screen sharing and switches back to the camera track
   const stopScreenShare = useCallback(() => {
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -1012,6 +1042,7 @@ export default function MeetRoom({ user }) {
     }
   }, [meetingCode, applyVideoBitrateCap, startLocalMedia, selectedAudioId, selectedVideoId]);
 
+  // Starts or stops screen sharing across all peer connections
   const toggleScreenShare = async () => {
     if (isScreenSharing) {
       stopScreenShare();
@@ -1183,6 +1214,7 @@ export default function MeetRoom({ user }) {
     setShowCreatePoll(false);
   };
 
+  // Emits an in-meeting poll vote
   const handleVotePoll = (pollId, optionId) => {
     if (!socketRef.current) return;
     socketRef.current.emit('meet:poll-vote', {
@@ -1193,6 +1225,7 @@ export default function MeetRoom({ user }) {
     });
   };
 
+  // Closes an active in-meeting poll
   const handleClosePoll = (pollId) => {
     if (!socketRef.current) return;
     socketRef.current.emit('meet:poll-close', { meetingCode, pollId });
@@ -1202,6 +1235,7 @@ export default function MeetRoom({ user }) {
 
   const meetHubPath = user?.role === 'admin' ? '/admin/meet' : '/dashboard/meet';
 
+  // Leaves the meeting call, stops media, and returns to the Meet hub
   const handleLeaveCall = () => {
     if (socketRef.current) {
       socketRef.current.emit('meet:leave-room', { meetingCode });
@@ -1210,6 +1244,7 @@ export default function MeetRoom({ user }) {
     navigate(meetHubPath);
   };
 
+  // Ends the meeting for all participants (host only)
   const handleEndForAll = async () => {
     try {
       if (socketRef.current) {
@@ -1223,6 +1258,7 @@ export default function MeetRoom({ user }) {
     handleLeaveCall();
   };
 
+  // Copies the current meeting join link to the clipboard
   const handleCopyMeetingLink = async () => {
     const url = `${window.location.origin}/meet/${meetingCode}`;
     try {
@@ -1233,6 +1269,7 @@ export default function MeetRoom({ user }) {
     } catch {}
   };
 
+  // Toggles the meeting lock setting (host only)
   const handleToggleLock = async () => {
     if (!isHost) return;
     try {
@@ -1242,6 +1279,7 @@ export default function MeetRoom({ user }) {
     } catch {}
   };
 
+  // Toggles the meeting waiting room setting (host only)
   const handleToggleWaitingRoom = async () => {
     if (!isHost) return;
     try {

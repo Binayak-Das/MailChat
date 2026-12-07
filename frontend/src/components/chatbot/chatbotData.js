@@ -907,6 +907,7 @@ export const HARDCODED_QA = [
   }
 ];
 
+// Lowercases text and strips extra punctuation/spaces for matching
 function normalizeText(text) {
   return text
     .toLowerCase()
@@ -1085,6 +1086,7 @@ const SYNONYM_MAP = {
 
 const GENERIC_TOKENS = new Set(['problem', 'account', 'send', 'delete', 'search']);
 
+// Maps a word to its canonical synonym or singular form
 function canonicalizeToken(word) {
   if (SYNONYM_MAP[word]) return SYNONYM_MAP[word];
   if (word.length > 4 && word.endsWith('s') && !word.endsWith('ss')) {
@@ -1094,6 +1096,7 @@ function canonicalizeToken(word) {
   return word;
 }
 
+// Splits input text into normalized, non-stopword tokens
 function tokenize(text) {
   const normalized = normalizeText(text);
   if (!normalized) return [];
@@ -1103,6 +1106,7 @@ function tokenize(text) {
     .map(canonicalizeToken);
 }
 
+// Checks if two words match with at most one typo or character difference
 function isFuzzyTokenMatch(a, b) {
   if (a === b) return true;
   if (a.length < 4 || b.length < 4) return false;
@@ -1143,6 +1147,7 @@ const PRIORITY_CONVERSATIONAL_IDS = new Set([
   'nice-to-meet-you'
 ]);
 
+// Checks if a normalized phrase appears as whole words inside text
 function hasWholePhrase(text, phrase) {
   return (
     text === phrase ||
@@ -1152,6 +1157,7 @@ function hasWholePhrase(text, phrase) {
   );
 }
 
+// Finds an exact match in the basic conversational Q&A list
 function findExactBasicQa(normalized) {
   const collapsed = normalized.replace(/(.)\1{2,}/g, '$1$1');
   const tripleToSingleCollapsed = normalized.replace(/(.)\1{2,}/g, '$1');
@@ -1166,6 +1172,7 @@ function findExactBasicQa(normalized) {
   );
 }
 
+// Finds a phrase match in the basic conversational Q&A list
 function findPhraseBasicQa(normalized, onlyPriority = false) {
   return INDEXED_BASIC_QA.find((item) => {
     if (onlyPriority && !PRIORITY_CONVERSATIONAL_IDS.has(item.id)) {
@@ -1182,6 +1189,7 @@ const INDEXED_QA = HARDCODED_QA.map((item) => {
   return { item, tokens: Array.from(tokens) };
 });
 
+// Matches user input against restricted topics, greetings, and MailChat FAQs
 export function getChatbotReply(rawInput) {
   const normalized = normalizeText(rawInput);
   if (!normalized) {

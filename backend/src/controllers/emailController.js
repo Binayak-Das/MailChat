@@ -3,11 +3,13 @@ import Notification from '../models/Notification.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
 import { getUserByEmail, getUsersMap } from '../utils/userStore.js';
 
+// Format a date into a short HH:MM time string
 const formatEmailTime = (dateObj) => {
   const d = new Date(dateObj);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
+// Format a date as "Today, HH:MM" or "Mon DD, YYYY"
 const formatEmailDate = (dateObj) => {
   const d = new Date(dateObj);
   const now = new Date();
@@ -18,14 +20,17 @@ const formatEmailDate = (dateObj) => {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+// Escape special regex characters in a string
 const escapeRegExp = (string) => {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
+// Strip leading Re:/Fwd:/FW: prefixes from an email subject
 const normalizeSubject = (subj) => {
   return (subj || '').replace(/^(\s*(Re|Fwd|FW):\s*)+/i, '').trim();
 };
 
+// Send an internal email, link it to a thread, and notify the recipient
 export const sendEmail = async (req, res) => {
   try {
     const { to, subject, body, attachments = [], category = 'Direct Mail', threadId, replyTo } = req.body;
@@ -206,6 +211,7 @@ export const sendEmail = async (req, res) => {
   }
 };
 
+// Fetch emails for a specific folder (inbox, sent, starred, trash, or all)
 export const getEmails = async (req, res) => {
   try {
     const { folder = 'inbox' } = req.query;
@@ -303,6 +309,7 @@ export const getEmails = async (req, res) => {
   }
 };
 
+// Fetch all emails in a conversation thread and mark unread ones as read
 export const getEmailThread = async (req, res) => {
   try {
     const { id } = req.params;
@@ -406,6 +413,7 @@ export const getEmailThread = async (req, res) => {
   }
 };
 
+// Move a received email to trash, or permanently delete it if already trashed
 export const deleteEmail = async (req, res) => {
   try {
     const { id } = req.params;
@@ -461,6 +469,7 @@ export const deleteEmail = async (req, res) => {
   }
 };
 
+// Restore a trashed email back to the recipient's inbox
 export const restoreEmail = async (req, res) => {
   try {
     const { id } = req.params;
@@ -496,6 +505,7 @@ export const restoreEmail = async (req, res) => {
   }
 };
 
+// Permanently purge all emails currently in the user's trash
 export const emptyTrash = async (req, res) => {
   try {
     const userId = req.user._id;
@@ -516,6 +526,7 @@ export const emptyTrash = async (req, res) => {
   }
 };
 
+// Toggle the starred flag on an email for the sender or recipient
 export const toggleStarEmail = async (req, res) => {
   try {
     const { id } = req.params;
@@ -553,6 +564,7 @@ export const toggleStarEmail = async (req, res) => {
   }
 };
 
+// Mark a received email as read
 export const markEmailRead = async (req, res) => {
   try {
     const { id } = req.params;
@@ -582,6 +594,7 @@ export const markEmailRead = async (req, res) => {
   }
 };
 
+// Check if a recipient email address belongs to a registered user
 export const checkRecipient = async (req, res) => {
   try {
     const { email } = req.query;

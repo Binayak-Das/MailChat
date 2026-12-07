@@ -9,6 +9,7 @@ const DEFAULT_ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' }
 ];
 
+// Return STUN and configured TURN ICE servers for WebRTC calls
 export const getIceServers = async (req, res) => {
   try {
     const iceServers = [...DEFAULT_ICE_SERVERS];
@@ -51,6 +52,7 @@ export const getIceServers = async (req, res) => {
   }
 };
 
+// Generate a random alphanumeric segment for meeting codes
 const generateCodeSegment = (len) => {
   const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
   let out = '';
@@ -60,6 +62,7 @@ const generateCodeSegment = (len) => {
   return out;
 };
 
+// Generate a unique meeting code (e.g. abc-defg-hij)
 const generateUniqueMeetingCode = async () => {
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = `${generateCodeSegment(3)}-${generateCodeSegment(4)}-${generateCodeSegment(3)}`;
@@ -69,6 +72,7 @@ const generateUniqueMeetingCode = async () => {
   return `${generateCodeSegment(3)}-${Date.now().toString(36).slice(-4)}-${generateCodeSegment(3)}`;
 };
 
+// Create a new instant or scheduled video meeting
 export const createMeeting = async (req, res) => {
   try {
     const { title, scheduledAt, waitingRoomEnabled, allowScreenShare, allowChat } = req.body || {};
@@ -110,6 +114,7 @@ export const createMeeting = async (req, res) => {
   }
 };
 
+// List recent meetings the user hosted or participated in, with live counts
 export const getMeetings = async (req, res) => {
   try {
     const userId = req.user._id.toString();
@@ -143,6 +148,7 @@ export const getMeetings = async (req, res) => {
   }
 };
 
+// Look up a meeting by its code and include live participant count
 export const getMeetingByCode = async (req, res) => {
   try {
     const code = (req.params.code || '').trim().toLowerCase();
@@ -172,6 +178,7 @@ export const getMeetingByCode = async (req, res) => {
   }
 };
 
+// Update meeting lock, waiting room, screen share, chat, or title (host only)
 export const updateMeetingSettings = async (req, res) => {
   try {
     const code = (req.params.code || '').trim().toLowerCase();
@@ -217,6 +224,7 @@ export const updateMeetingSettings = async (req, res) => {
   }
 };
 
+// End an active meeting and notify all connected participants (host only)
 export const endMeeting = async (req, res) => {
   try {
     const code = (req.params.code || '').trim().toLowerCase();
@@ -257,6 +265,7 @@ export const endMeeting = async (req, res) => {
   }
 };
 
+// Share a meeting invite link as a chat message to selected chats/groups
 export const shareMeetingToChats = async (req, res) => {
   try {
     const code = (req.params.code || '').trim().toLowerCase();

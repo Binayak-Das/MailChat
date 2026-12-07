@@ -17,6 +17,7 @@ import {
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@gmail.com').toLowerCase().trim();
 
+// Create a signed JWT token for a user ID
 const generateToken = (userId) => {
   return jwt.sign(
     { id: userId },
@@ -27,6 +28,7 @@ const generateToken = (userId) => {
   );
 };
 
+// Sign in or register a user using a Firebase ID token (handles 2FA if enabled)
 export const firebaseAuth = async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
@@ -204,6 +206,7 @@ export const firebaseAuth = async (req, res) => {
   }
 };
 
+// Legacy password login endpoint (disabled in favor of Firebase Auth)
 export const login = async (req, res) => {
   return res.status(410).json({
     success: false,
@@ -211,6 +214,7 @@ export const login = async (req, res) => {
   });
 };
 
+// Verify the 6-digit 2FA OTP and issue a session token
 export const loginWith2FA = async (req, res) => {
   try {
     const { tempToken, otp, email } = req.body;
@@ -325,6 +329,7 @@ export const loginWith2FA = async (req, res) => {
   }
 };
 
+// Generate and email a new 2FA login OTP
 export const resend2faLoginOtp = async (req, res) => {
   try {
     const { tempToken, email } = req.body;
@@ -389,6 +394,7 @@ export const resend2faLoginOtp = async (req, res) => {
   }
 };
 
+// Send a 6-digit confirmation OTP to enable 2FA on the user's account
 export const send2faSetupOtp = async (req, res) => {
   try {
     const user = await getUserById(req.user._id, req.firebaseToken);
@@ -422,6 +428,7 @@ export const send2faSetupOtp = async (req, res) => {
   }
 };
 
+// Verify the setup OTP and enable 2FA for the current user
 export const enable2fa = async (req, res) => {
   try {
     const { otp } = req.body;
@@ -488,6 +495,7 @@ export const enable2fa = async (req, res) => {
   }
 };
 
+// Turn off 2FA for the current user
 export const disable2fa = async (req, res) => {
   try {
     const user = await updateUser(req.user._id, { twoFactorEnabled: false }, req.firebaseToken);
@@ -514,6 +522,7 @@ export const disable2fa = async (req, res) => {
   }
 };
 
+// Return whether 2FA is enabled for the current user
 export const get2faStatus = async (req, res) => {
   try {
     const user = await getUserById(req.user._id, req.firebaseToken);
@@ -532,6 +541,7 @@ export const get2faStatus = async (req, res) => {
   }
 };
 
+// Check live Socket.IO connections and return online/last-seen status for all users
 export const getPresenceStatus = async (req, res) => {
   try {
     const io = req.app.get('io');
@@ -579,6 +589,7 @@ export const getPresenceStatus = async (req, res) => {
   }
 };
 
+// Return the currently logged-in user's profile
 export const getMe = async (req, res) => {
   try {
     const user = await getUserById(req.user.id, req.firebaseToken);
@@ -600,6 +611,7 @@ export const getMe = async (req, res) => {
   }
 };
 
+// Update the current user's display name and optional avatar
 export const updateProfile = async (req, res) => {
   try {
     const { name, avatar } = req.body;
@@ -649,6 +661,7 @@ export const updateProfile = async (req, res) => {
   }
 };
 
+// Parse the Cloudinary public ID from an existing avatar URL
 const extractCloudinaryPublicId = (avatarUrl) => {
   if (!avatarUrl || typeof avatarUrl !== 'string') return '';
   try {
@@ -669,6 +682,7 @@ const extractCloudinaryPublicId = (avatarUrl) => {
   }
 };
 
+// Delete the user's previous avatar image from Cloudinary if one exists
 const destroyCloudinaryAvatar = async (user) => {
   const publicId = user?.avatarPublicId || extractCloudinaryPublicId(user?.avatar);
   if (!publicId) return null;
@@ -685,6 +699,7 @@ const destroyCloudinaryAvatar = async (user) => {
   return result;
 };
 
+// Validate and upload a new base64 profile picture to Cloudinary
 export const uploadAvatar = async (req, res) => {
   try {
     const { image } = req.body || {};
@@ -762,6 +777,7 @@ export const uploadAvatar = async (req, res) => {
   }
 };
 
+// Delete the user's profile picture from Cloudinary and clear it
 export const removeAvatar = async (req, res) => {
   try {
     const existingUser = await getUserById(req.user._id, req.firebaseToken);
@@ -802,6 +818,7 @@ export const removeAvatar = async (req, res) => {
   }
 };
 
+// Return all users with their current online status (admin)
 export const getAllUsersController = async (req, res) => {
   try {
     const onlineMap = req.app.get('onlineUsers') || new Map();
@@ -831,6 +848,7 @@ export const getAllUsersController = async (req, res) => {
 
 export { getAllUsersController as getAllUsers };
 
+// Change a user's role (user, admin, or pending) and notify them
 export const updateUserRole = async (req, res) => {
   try {
     const { userId } = req.params;
@@ -877,6 +895,7 @@ export const updateUserRole = async (req, res) => {
   }
 };
 
+// Send a 6-digit password reset OTP to the user's email
 export const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
@@ -932,6 +951,7 @@ export const forgotPassword = async (req, res) => {
   }
 };
 
+// Verify a password reset OTP and return a short-lived reset token
 export const verifyOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
@@ -1014,6 +1034,7 @@ export const verifyOtp = async (req, res) => {
   }
 };
 
+// Validate the reset token or OTP and complete the password reset flow
 export const resetPassword = async (req, res) => {
   try {
     const { email, otp, resetToken, newPassword } = req.body;

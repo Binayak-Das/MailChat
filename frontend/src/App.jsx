@@ -15,6 +15,7 @@ import { auth } from './config/firebase';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
 
+// Protects meeting routes so only logged-in users can join
 function MeetRouteGuard({ loading, currentUser }) {
   const location = useLocation();
   useEffect(() => {
@@ -36,6 +37,7 @@ function MeetRouteGuard({ loading, currentUser }) {
   return <MeetRoom user={currentUser} />;
 }
 
+// Main application component handling authentication state and routing
 function App() {
   const navigate = useNavigate();
 
@@ -89,6 +91,7 @@ function App() {
     return () => unsubscribe();
   }, []);
 
+  // Saves the logged-in user and token, then redirects to the right page
   const handleLogin = (user, token) => {
     cookieStorage.setItem('mailchat_token', token);
     cookieStorage.setItem('mailchat_user', JSON.stringify(user));
@@ -108,11 +111,13 @@ function App() {
     }
   };
 
+  // Updates the current user state and cookie when profile info changes
   const handleUserUpdate = (updatedUser) => {
     cookieStorage.setItem('mailchat_user', JSON.stringify(updatedUser));
     setCurrentUser(updatedUser);
   };
 
+  // Logs the user out, disconnects the socket, and returns to the landing page
   const handleLogout = () => {
     disconnectSocket(true);
     signOut(auth).catch(() => {});

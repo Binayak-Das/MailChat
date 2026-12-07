@@ -5,6 +5,7 @@ import {
   Zap
 } from 'lucide-react';
 
+// Renders the main hero banner with call-to-action buttons
 export default function HeroSection({ onOpenAuthModal, onScrollToFeatures }) {
   return (
     <section className="relative min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)] flex flex-col items-center justify-center px-4 sm:px-6 lg:px-8 py-12 sm:py-16 overflow-hidden transition-colors duration-200">

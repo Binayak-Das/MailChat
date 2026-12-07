@@ -7,6 +7,7 @@ const userCache = new Map();
 const userCacheTime = new Map();
 const userTokenCache = new Map();
 
+// Save the user's latest Firebase ID token in memory
 function rememberUserToken(uid, idToken) {
   const key = uid?.toString();
   if (key && idToken) {
@@ -14,6 +15,7 @@ function rememberUserToken(uid, idToken) {
   }
 }
 
+// Keep fresher in-memory online status and lastSeen over stale Firestore data
 function mergeFresherPresence(fetchedUser) {
   if (!fetchedUser || !fetchedUser.id) return fetchedUser;
   const cached = userCache.get(fetchedUser.id);
@@ -31,12 +33,14 @@ function mergeFresherPresence(fetchedUser) {
   return fetchedUser;
 }
 
+// Store a user object in the short-lived memory cache
 function setCachedUser(user) {
   if (!user || !user.id) return;
   userCache.set(user.id, user);
   userCacheTime.set(user.id, Date.now());
 }
 
+// Return cached user if still within TTL, otherwise null
 function getCachedUser(uid) {
   const key = uid?.toString();
   if (!key || !userCache.has(key)) return null;
@@ -47,6 +51,7 @@ function getCachedUser(uid) {
   return null;
 }
 
+// Convert a JS value into Firestore REST API field format
 function toFirestoreValue(val) {
   if (val === null || val === undefined) return { nullValue: null };
   if (typeof val === 'boolean') return { booleanValue: val };
@@ -67,6 +72,7 @@ function toFirestoreValue(val) {
   return { stringValue: String(val) };
 }
 
+// Convert a Firestore REST API field value back into a JS value
 function fromFirestoreValue(fv) {
   if (!fv || typeof fv !== 'object') return null;
   if ('nullValue' in fv) return null;
@@ -88,6 +94,7 @@ function fromFirestoreValue(fv) {
   return null;
 }
 
+// Convert a raw Firestore document into a normalized user object
 function docToUser(doc) {
   if (!doc || !doc.fields) return null;
   const uid = doc.name ? doc.name.split('/').pop() : '';
@@ -98,6 +105,7 @@ function docToUser(doc) {
   return normalizeUser({ ...data, uid: data.uid || uid, id: uid, _id: uid });
 }
 
+// Standardize user fields and defaults across Firestore and API responses
 export function normalizeUser(u) {
   if (!u) return null;
   const uid = (u.uid || u.id || u._id || '').toString();
@@ -125,10 +133,12 @@ export function normalizeUser(u) {
   };
 }
 
+// Alias for normalizeUser to format user objects consistently
 export function formatUser(u) {
   return normalizeUser(u);
 }
 
+// Build JSON request headers with optional Bearer token
 function buildHeaders(idToken) {
   const headers = { 'Content-Type': 'application/json' };
   if (idToken) {
@@ -137,12 +147,14 @@ function buildHeaders(idToken) {
   return headers;
 }
 
+// Append Firebase API key to URL when no ID token is provided
 function withKey(url, idToken) {
   if (idToken) return url;
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}key=${FIREBASE_API_KEY}`;
 }
 
+// Fetch a user by ID from cache or Firestore
 export async function getUserById(uid, idToken = null) {
   if (!uid) return null;
   const targetId = uid.toString();
@@ -170,6 +182,7 @@ export async function getUserById(uid, idToken = null) {
   return userCache.get(targetId) || null;
 }
 
+// Query Firestore (or cache) for a user matching the given email
 export async function getUserByEmail(email, idToken = null) {
   if (!email) return null;
   const cleanEmail = email.toLowerCase().trim();
@@ -214,6 +227,7 @@ export async function getUserByEmail(email, idToken = null) {
   return null;
 }
 
+// Fetch all users from Firestore sorted by newest first
 export async function getAllUsers(idToken = null) {
   const usersMap = new Map();
 
@@ -245,6 +259,7 @@ export async function getAllUsers(idToken = null) {
   );
 }
 
+// Create or update a user in cache and sync to Firestore
 export async function upsertUser(uid, data, idToken = null) {
   const targetId = uid.toString();
   rememberUserToken(targetId, idToken);
@@ -285,6 +300,7 @@ export async function upsertUser(uid, data, idToken = null) {
   return merged;
 }
 
+// Update specific fields on an existing user
 export async function updateUser(uid, updates, idToken = null) {
   const targetId = uid.toString();
   const existing = await getUserById(targetId, idToken);
@@ -292,6 +308,7 @@ export async function updateUser(uid, updates, idToken = null) {
   return upsertUser(targetId, { ...existing, ...updates }, idToken);
 }
 
+// Remove a user from cache and delete their Firestore document
 export async function deleteUser(uid, idToken = null) {
   const targetId = uid.toString();
   userCache.delete(targetId);
@@ -309,6 +326,7 @@ export async function deleteUser(uid, idToken = null) {
   }
 }
 
+// Fetch multiple users by ID in parallel and return a uid-to-user Map
 export async function getUsersMap(uids, idToken = null) {
   const uniqueIds = [...new Set((uids || []).filter(Boolean).map((id) => id.toString()))];
   const map = new Map();
@@ -323,6 +341,7 @@ export async function getUsersMap(uids, idToken = null) {
   return map;
 }
 
+// Return only the requested fields from a user object
 export function pickUserFields(user, fields = null) {
   if (!user) return null;
   if (!fields) return formatUser(user);
@@ -333,6 +352,7 @@ export function pickUserFields(user, fields = null) {
   return out;
 }
 
+// Populate user details on chat documents (users, groupAdmin, latestMessage sender)
 export async function hydrateChats(chatsInput, idToken = null) {
   const isArray = Array.isArray(chatsInput);
   const chats = (isArray ? chatsInput : [chatsInput]).map((c) =>
@@ -387,6 +407,7 @@ export async function hydrateChats(chatsInput, idToken = null) {
   return isArray ? hydrated : hydrated[0];
 }
 
+// Populate user details on message documents (sender, reactions, replyTo, chat users)
 export async function hydrateMessages(messagesInput, idToken = null) {
   const isArray = Array.isArray(messagesInput);
   const messages = (isArray ? messagesInput : [messagesInput]).map((m) =>

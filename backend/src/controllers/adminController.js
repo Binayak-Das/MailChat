@@ -12,6 +12,7 @@ import {
   formatUser
 } from '../utils/userStore.js';
 
+// Return platform-wide user, email, chat, report, and health stats for admins
 export const getPlatformActivity = async (req, res) => {
   try {
     const allUsers = await getAllUsers(req.firebaseToken);
@@ -108,6 +109,7 @@ export const getPlatformActivity = async (req, res) => {
   }
 };
 
+// Permanently delete a user account (excluding the admin's own account)
 export const deleteUser = async (req, res) => {
   try {
     const { userId } = req.params;
@@ -146,6 +148,7 @@ export const deleteUser = async (req, res) => {
   }
 };
 
+// Update a user's status between active, banned, or suspended
 export const toggleUserBan = async (req, res) => {
   try {
     const { userId } = req.params;

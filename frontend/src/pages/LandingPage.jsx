@@ -8,6 +8,7 @@ import Footer from '../components/landing/Footer';
 import AuthModal from '../components/landing/AuthModal';
 import { cookieStorage } from '../services/storage';
 
+// Main public landing page with theme persistence and auth modal
 export default function LandingPage({ currentUser, onLogin, onLogout }) {
   const [isDark, setIsDark] = useState(() => {
     const saved = cookieStorage.getItem('mailchat_theme');
@@ -31,11 +32,13 @@ export default function LandingPage({ currentUser, onLogin, onLogout }) {
     }
   }, [isDark]);
 
+  // Opens the authentication modal in either login or register mode
   const handleOpenAuthModal = (mode = 'login') => {
     setAuthModalMode(mode);
     setAuthModalOpen(true);
   };
 
+  // Smoothly scrolls down to the features section
   const scrollToFeatures = () => {
     const el = document.getElementById('features');
     if (el) {

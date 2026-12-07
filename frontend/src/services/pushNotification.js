@@ -1,14 +1,17 @@
 import { cookieStorage } from './storage';
 
+// Checks if the browser supports desktop notifications
 export function isPushSupported() {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
+// Returns the current notification permission status
 export function getPushPermission() {
   if (!isPushSupported()) return 'unsupported';
   return Notification.permission;
 }
 
+// Asks the user for permission to show desktop notifications
 export async function requestPushPermission() {
   if (!isPushSupported()) return 'unsupported';
   try {
@@ -20,6 +23,7 @@ export async function requestPushPermission() {
   }
 }
 
+// Displays a desktop notification if permission and user preferences allow it
 export function sendDesktopNotification(title, options = {}) {
   if (!isPushSupported()) return null;
   if (Notification.permission !== 'granted') return null;

@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { verifyFirebaseIdToken } from '../utils/firebaseAuth.js';
 import { getUserById, getUserByEmail, upsertUser } from '../utils/userStore.js';
 
+// Verify Firebase ID token or backend JWT and attach user to req
 export const protect = async (req, res, next) => {
   let token;
 
@@ -97,6 +98,7 @@ export const protect = async (req, res, next) => {
   });
 };
 
+// Allow access only if the authenticated user is an admin
 export const authorizeAdmin = (req, res, next) => {
   if (req.user && req.user.role === 'admin') {
     next();

@@ -22,6 +22,7 @@ import { createMeeting, getMeetings, endMeeting } from '../../services/api';
 import { cookieStorage } from '../../services/storage';
 import ShareMeetModal from './ShareMeetModal';
 
+// Formats a date into DD-MM-YYYY (and optional time)
 const formatDateDDMMYYYY = (dateInput, includeTime = false) => {
   if (!dateInput) return '';
   const d = new Date(dateInput);
@@ -34,6 +35,7 @@ const formatDateDDMMYYYY = (dateInput, includeTime = false) => {
   return `${dd}-${mm}-${yyyy}, ${time}`;
 };
 
+// Video meetings dashboard for creating, scheduling, joining, and managing meetings
 export default function MeetModule({ user, showToast }) {
   const navigate = useNavigate();
   const token = cookieStorage.getItem('mailchat_token');
@@ -59,6 +61,7 @@ export default function MeetModule({ user, showToast }) {
 
   const MEETINGS_PER_PAGE = 12;
 
+  // Fetches the user's meetings list from the server
   const loadMeetings = useCallback(async () => {
     if (!token) return;
     try {
@@ -77,11 +80,13 @@ export default function MeetModule({ user, showToast }) {
 
   useEffect(() => {
     if (!showNewMenu) return;
+    // Closes the new-meeting menu when clicking outside
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setShowNewMenu(false);
       }
     };
+    // Closes the new-meeting menu when pressing Escape
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') setShowNewMenu(false);
     };
@@ -93,6 +98,7 @@ export default function MeetModule({ user, showToast }) {
     };
   }, [showNewMenu]);
 
+  // Extracts a meeting code from a full URL or raw code string
   const extractCode = (raw) => {
     const val = (raw || '').trim();
     if (!val) return '';
@@ -101,6 +107,7 @@ export default function MeetModule({ user, showToast }) {
     return val.split('/').pop().toLowerCase();
   };
 
+  // Navigates to the meeting room using the entered code or link
   const handleJoinByInput = (e) => {
     e.preventDefault();
     const code = extractCode(joinInput);
@@ -111,6 +118,7 @@ export default function MeetModule({ user, showToast }) {
     navigate(`/meet/${code}`);
   };
 
+  // Creates an instant meeting and shows the share/join modal
   const handleInstantMeeting = async () => {
     setShowNewMenu(false);
     setCreating(true);
@@ -129,6 +137,7 @@ export default function MeetModule({ user, showToast }) {
     }
   };
 
+  // Creates a reusable meeting link for later use
   const handleCreateForLater = async () => {
     setShowNewMenu(false);
     setCreating(true);
@@ -147,6 +156,7 @@ export default function MeetModule({ user, showToast }) {
     }
   };
 
+  // Schedules a meeting with a title, date/time, and waiting room option
   const handleScheduleSubmit = async (e) => {
     e.preventDefault();
     setCreating(true);
@@ -172,6 +182,7 @@ export default function MeetModule({ user, showToast }) {
     }
   };
 
+  // Copies a meeting's join URL to the clipboard
   const handleCopyLink = async (code) => {
     const url = `${window.location.origin}/meet/${code}`;
     try {
@@ -184,6 +195,7 @@ export default function MeetModule({ user, showToast }) {
     }
   };
 
+  // Ends an active meeting for all participants
   const handleEndMeeting = async (code) => {
     try {
       await endMeeting(token, code);

@@ -56,6 +56,7 @@ import {
   sendDesktopNotification
 } from '../services/pushNotification';
 
+// Main user dashboard with Inbox, Chats, Meet, Notifications, and Settings tabs
 export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
   const { module } = useParams();
   const navigate = useNavigate();
@@ -100,6 +101,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
 
   const [pushPermission, setPushPermission] = useState(() => getPushPermission());
 
+  // Requests permission and toggles desktop push notifications
   const handleTogglePushNotifications = async () => {
     if (pushPermission !== 'granted') {
       const result = await requestPushPermission();
@@ -122,6 +124,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Toggles email summary notifications
   const toggleEmailNotifications = () => {
     setEmailNotifications((prev) => {
       const next = !prev;
@@ -131,6 +134,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     });
   };
 
+  // Toggles desktop notification sound alerts
   const toggleDesktopAudioAlerts = () => {
     setDesktopAudioAlerts((prev) => {
       const next = !prev;
@@ -155,6 +159,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     return () => clearTimeout(timer);
   }, [twoFactorCooldown]);
 
+  // Returns a fresh Firebase ID token or falls back to the stored session token
   const getFreshSessionToken = async () => {
     if (auth.currentUser) {
       try {
@@ -168,6 +173,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     return cookieStorage.getItem('mailchat_token');
   };
 
+  // Sends a 6-digit OTP to start enabling two-factor authentication
   const handleStart2faSetup = async () => {
     const token = await getFreshSessionToken();
     if (!token) return;
@@ -185,6 +191,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Verifies the setup OTP and enables two-factor authentication
   const handleConfirmEnable2fa = async (e) => {
     if (e) e.preventDefault();
     if (!twoFactorSetupOtp || twoFactorSetupOtp.trim().length < 6) {
@@ -211,6 +218,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Disables two-factor authentication for the user account
   const handleConfirmDisable2fa = async () => {
     const token = await getFreshSessionToken();
     if (!token) return;
@@ -230,6 +238,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Opens either the 2FA setup or disable confirmation modal
   const handleToggle2fa = () => {
     if (user.twoFactorEnabled) {
       setShow2faDisableModal(true);
@@ -240,6 +249,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   };
 
+  // Triggers a test sound and desktop notification
   const handleSendTestNotification = async () => {
     let perm = pushPermission;
     if (perm !== 'granted') {
@@ -279,6 +289,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
   }, [isDark]);
 
   useEffect(() => {
+    // Closes the user profile dropdown when clicking outside
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setUserDropdownOpen(false);
@@ -297,6 +308,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
   const [toast, setToast] = useState(null);
   const toastTimeoutRef = useRef(null);
 
+  // Displays a temporary toast message in the dashboard
   const showToast = useCallback((message, type = 'info') => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     setToast({ message, type, id: Date.now() });
@@ -307,6 +319,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
 
   const processedMessageIdsRef = useRef(new Set());
 
+  // Calculates the initial unread chat message count
   const fetchInitialChatsUnread = useCallback(async () => {
     const token = cookieStorage.getItem('mailchat_token');
     if (!token) return;
@@ -319,6 +332,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     } catch { }
   }, []);
 
+  // Fetches the user's notifications from the server
   const fetchNotificationsData = useCallback(async () => {
     const token = cookieStorage.getItem('mailchat_token');
     if (!token) return;
@@ -339,6 +353,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     if (!user) return;
     const socket = initSocket(user);
 
+    // Alerts the user when a new chat message arrives outside the Chats tab
     const handleChatActivity = ({ chatId, message }) => {
       if (message) {
         const msgId = (message._id || message.id)?.toString();
@@ -368,6 +383,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       }
     };
 
+    // Alerts the user and refreshes notifications when a new email arrives
     const handleNewEmail = (emailData) => {
       const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
       if (audioPref !== 'false') playWhatsAppNotificationSound();
@@ -380,6 +396,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast(`New Email from ${emailData.sender}: ${emailData.subject}`, 'info');
     };
 
+    // Alerts the user and refreshes notifications on group activity
     const handleGroupActivity = ({ title, message }) => {
       const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
       if (audioPref !== 'false') playWhatsAppNotificationSound();
@@ -390,6 +407,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast(`${title}: ${message}`, 'info');
     };
 
+    // Adds a new notification to state and triggers sound/desktop alerts
     const handleNewNotification = (notif) => {
       setNotifications((prev) => [notif, ...prev.filter((n) => (n.id || n._id) !== (notif.id || notif._id))]);
       const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
@@ -401,6 +419,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       showToast(`${notif.title}: ${notif.message}`, 'info');
     };
 
+    // Updates the current user state when profile changes arrive over socket
     const handleUserUpdate = (updatedUserData) => {
       const updatedId = updatedUserData.id || updatedUserData._id;
       const myId = user._id || user.id;
@@ -409,6 +428,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
       }
     };
 
+    // Refreshes unread chat count when the user reads messages
     const handleMessagesRead = ({ chatId, userId }) => {
       const myId = (user._id || user.id)?.toString();
       if (userId?.toString() === myId) {
@@ -433,6 +453,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     };
   }, [user, activeTab, onUserUpdate, showToast, fetchNotificationsData, fetchInitialChatsUnread]);
 
+  // Saves the user's updated display name
   const handleSaveProfile = async (e) => {
     if (e) e.preventDefault();
     if (!userNameInput.trim()) {
@@ -459,6 +480,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
 
   const unreadNotificationCount = notifications.filter((n) => n.unread).length;
 
+  // Marks all notifications as read locally and on the server
   const handleMarkAllNotificationsRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     showToast('All notifications marked as read');

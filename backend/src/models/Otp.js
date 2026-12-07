@@ -39,6 +39,7 @@ const otpSchema = new mongoose.Schema(
   }
 );
 
+// Compare a plain-text OTP against the stored bcrypt hash
 otpSchema.methods.compareOtp = async function (enteredOtp) {
   return await bcrypt.compare(enteredOtp.toString(), this.otp);
 };
