@@ -40,7 +40,6 @@ import {
   Bot,
   ChevronDown,
   ChevronUp,
-  RotateCcw,
   Mic,
   MicOff
 } from 'lucide-react';
@@ -58,6 +57,9 @@ import {
   editMessage,
   deleteMessage,
   forwardMessage,
+  logChatbotQuery,
+  getMyChatbotQueries,
+  lookupChatbotSolution,
   markMessagesRead,
   toggleMessageReaction,
   getContacts,
@@ -295,14 +297,16 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   const [newGroupName, setNewGroupName] = useState('');
   const [addingMemberUserId, setAddingMemberUserId] = useState('');
 
-  // Default MailChat AI assistant state
+  // Default MailChat AI assistant state (persisted in localStorage + MongoDB)
   const MAILCHAT_AI_CHAT_ID = 'mailchat-ai-assistant';
   const [aiMessages, setAiMessages] = useState(() => {
     try {
-      const saved = sessionStorage.getItem(`mailchat_ai_msgs_${currentUserId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (currentUserId) {
+        const saved = localStorage.getItem(`mailchat_ai_msgs_${currentUserId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
       }
     } catch {
       // Ignore storage errors
@@ -363,8 +367,9 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   };
 
   useEffect(() => {
+    if (!currentUserId) return;
     try {
-      sessionStorage.setItem(`mailchat_ai_msgs_${currentUserId}`, JSON.stringify(aiMessages));
+      localStorage.setItem(`mailchat_ai_msgs_${currentUserId}`, JSON.stringify(aiMessages));
     } catch {
       // Ignore storage errors
     }
@@ -909,6 +914,95 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     socket.on('block_status_changed', handleBlockStatusChanged);
     socket.on('user_updated', handleUserUpdated);
 
+    const appendAdminSolution = (prev, queryRecord) => {
+      if (!queryRecord || !queryRecord.adminSolution) return prev;
+      const adminMsgId = `ai-admin-${queryRecord._id}`;
+      const existingIdx = prev.findIndex((m) => m._id === adminMsgId || m.id === adminMsgId);
+
+      const next = [...prev];
+      const qTrimmed = (queryRecord.query || '').trim();
+      let targetQueryMsg = [...next]
+        .reverse()
+        .find(
+          (m) =>
+            (m.sender?._id || m.sender?.id)?.toString() === currentUserId?.toString() &&
+            (m.content || '').trim() === qTrimmed
+        );
+
+      // If the original query isn't in current sessionStorage, reconstruct it so the reply links to it
+      if (!targetQueryMsg) {
+        const qId = `ai-q-${queryRecord._id}`;
+        const bId = `ai-b-${queryRecord._id}`;
+        targetQueryMsg = {
+          _id: qId,
+          id: qId,
+          sender: {
+            _id: currentUserId,
+            id: currentUserId,
+            name: user?.name || 'You',
+            email: user?.email || '',
+            avatar: user?.avatar || '',
+            role: user?.role || 'user'
+          },
+          content: queryRecord.query,
+          readBy: [currentUserId],
+          deliveredTo: [currentUserId],
+          reactions: [],
+          createdAt: queryRecord.createdAt
+        };
+        next.push(targetQueryMsg);
+        if (queryRecord.botResponse) {
+          next.push({
+            _id: bId,
+            id: bId,
+            sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+            content: queryRecord.botResponse,
+            readBy: [],
+            deliveredTo: [],
+            reactions: [],
+            createdAt: queryRecord.createdAt
+          });
+        }
+      }
+
+      const adminMsg = {
+        _id: adminMsgId,
+        id: adminMsgId,
+        isAdminSolution: true,
+        sender: {
+          _id: 'mailchat-ai',
+          id: 'mailchat-ai',
+          name: queryRecord.solvedByName
+            ? `Admin (${queryRecord.solvedByName})`
+            : 'Administrator'
+        },
+        replyTo: {
+          _id: targetQueryMsg._id,
+          id: targetQueryMsg.id || targetQueryMsg._id,
+          content: queryRecord.query,
+          sender: { name: user?.name || 'You' }
+        },
+        content: queryRecord.adminSolution,
+        readBy: [],
+        deliveredTo: [],
+        reactions: [],
+        createdAt: queryRecord.solvedAt || queryRecord.updatedAt || new Date().toISOString()
+      };
+
+      if (existingIdx !== -1) {
+        next[existingIdx] = adminMsg;
+      } else {
+        next.push(adminMsg);
+      }
+      return next;
+    };
+
+    const handleChatbotQuerySolved = ({ queryRecord }) => {
+      if (!queryRecord || !queryRecord.adminSolution) return;
+      setAiMessages((prev) => appendAdminSolution(prev, queryRecord));
+    };
+    socket.on('chatbot_query_solved', handleChatbotQuerySolved);
+
     return () => {
       socket.off('connected', handleConnected);
       socket.off('online_users', handleOnlineUsers);
@@ -926,8 +1020,102 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       socket.off('reaction_updated', handleReactionUpdated);
       socket.off('block_status_changed', handleBlockStatusChanged);
       socket.off('user_updated', handleUserUpdated);
+      socket.off('chatbot_query_solved', handleChatbotQuerySolved);
     };
   }, [user, token, currentUserId, loadChats, loadContactsData, showToast]);
+
+  // Load full MailChat AI chat history from the backend so it persists across refreshes
+  useEffect(() => {
+    if (!token || !currentUserId) return;
+    let cancelled = false;
+    getMyChatbotQueries(token)
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.queries)) return;
+        const ordered = [...res.queries].sort(
+          (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+        );
+        if (ordered.length === 0) return;
+
+        const welcomeMsg = {
+          _id: 'ai-welcome',
+          id: 'ai-welcome',
+          sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+          content:
+            'Hi! I am MailChat AI. Pick a suggested question below or type your own!',
+          readBy: [],
+          deliveredTo: [],
+          reactions: [],
+          createdAt: ordered[0].createdAt || new Date().toISOString()
+        };
+
+        const rebuilt = [welcomeMsg];
+        for (const q of ordered) {
+          const qId = `ai-q-${q._id}`;
+          const bId = `ai-b-${q._id}`;
+          const userMsg = {
+            _id: qId,
+            id: qId,
+            sender: {
+              _id: currentUserId,
+              id: currentUserId,
+              name: user?.name || 'You',
+              email: user?.email || '',
+              avatar: user?.avatar || '',
+              role: user?.role || 'user'
+            },
+            content: q.query,
+            readBy: [currentUserId],
+            deliveredTo: [currentUserId],
+            reactions: [],
+            createdAt: q.createdAt
+          };
+          rebuilt.push(userMsg);
+
+          if (q.botResponse) {
+            rebuilt.push({
+              _id: bId,
+              id: bId,
+              sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
+              content: q.botResponse,
+              readBy: [],
+              deliveredTo: [],
+              reactions: [],
+              createdAt: q.createdAt
+            });
+          }
+
+          if (q.adminSolution && q.adminSolution.trim()) {
+            rebuilt.push({
+              _id: `ai-admin-${q._id}`,
+              id: `ai-admin-${q._id}`,
+              isAdminSolution: true,
+              sender: {
+                _id: 'mailchat-ai',
+                id: 'mailchat-ai',
+                name: q.solvedByName ? `Admin (${q.solvedByName})` : 'Administrator'
+              },
+              replyTo: {
+                _id: qId,
+                id: qId,
+                content: q.query,
+                sender: { name: user?.name || 'You' }
+              },
+              content: q.adminSolution,
+              readBy: [],
+              deliveredTo: [],
+              reactions: [],
+              createdAt: q.solvedAt || q.updatedAt || q.createdAt
+            });
+          }
+        }
+
+        setAiMessages(rebuilt);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, currentUserId, user?.name, user?.email, user?.avatar, user?.role]);
 
   const activeChatId = (activeChat?._id || activeChat?.id)?.toString();
   const isCurrentAiChat = Boolean(activeChat?.isAiChat || activeChatId === MAILCHAT_AI_CHAT_ID);
@@ -1102,8 +1290,8 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     )
   );
 
-  // Sends a question to the built-in MailChat AI assistant and appends its reply
-  const sendAiQuery = (rawText) => {
+  // Sends a question to MailChat AI, reusing admin-provided solutions when out of scope
+  const sendAiQuery = async (rawText) => {
     const trimmed = rawText.trim();
     if (!trimmed || aiTyping) return;
 
@@ -1131,7 +1319,25 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     setShowEmojiPicker(false);
     setAiTyping(true);
 
-    const reply = getChatbotReply(trimmed);
+    let reply = getChatbotReply(trimmed);
+    if (reply.status === 'out_of_scope' && token) {
+      try {
+        const lookup = await lookupChatbotSolution(token, trimmed);
+        if (lookup?.found && lookup.solution) {
+          reply = { status: 'matched', text: lookup.solution };
+        }
+      } catch {
+        // Fallback to default out_of_scope response
+      }
+    }
+
+    if (token) {
+      logChatbotQuery(token, {
+        query: trimmed,
+        botResponse: reply.text,
+        botStatus: reply.status
+      }).catch(() => {});
+    }
     aiTypingTimerRef.current = setTimeout(() => {
       const botMsg = {
         _id: `ai-bot-${Date.now()}`,
@@ -1146,28 +1352,6 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       setAiMessages((prev) => [...prev, botMsg]);
       setAiTyping(false);
     }, 260);
-  };
-
-  // Clears the MailChat AI conversation back to the welcome message
-  const handleResetAiChat = () => {
-    if (aiTypingTimerRef.current) {
-      clearTimeout(aiTypingTimerRef.current);
-    }
-    setAiTyping(false);
-    setAiMessages([
-      {
-        _id: 'ai-welcome',
-        id: 'ai-welcome',
-        sender: { _id: 'mailchat-ai', id: 'mailchat-ai', name: 'MailChat AI' },
-        content:
-          'Hi! I am MailChat AI. Pick a suggested question below or type your own!',
-        readBy: [],
-        deliveredTo: [],
-        reactions: [],
-        createdAt: new Date().toISOString()
-      }
-    ]);
-    setShowAiSuggestions(true);
   };
 
   // Sends a chat message (or routes to AI / edit save) with optimistic UI update
@@ -2158,18 +2342,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </div>
               </div>
 
-              {isCurrentAiChat ? (
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleResetAiChat}
-                    title="Reset MailChat AI conversation"
-                    className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
+              {isCurrentAiChat ? null : (
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -2482,6 +2655,11 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
                         <div className={`flex items-center gap-2 mb-1 text-xs ${isMe ? 'justify-end' : 'justify-start'}`}>
                           <span className="font-bold text-slate-900 dark:text-white">{senderName}</span>
+                          {m.isAdminSolution && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                              Admin Solution
+                            </span>
+                          )}
                           <span className="text-slate-400 text-[11px]">{time}</span>
                           {m.isEdited && !m.isDeleted && (
                             <span className="text-[10px] text-slate-400 italic">(edited)</span>

@@ -37,6 +37,9 @@ import {
   ShieldCheck,
   KeyRound,
   Video,
+  ArrowLeft,
+  Bot,
+  Send,
 } from "lucide-react";
 import {
   getAllUsers,
@@ -52,6 +55,8 @@ import {
   enable2fa,
   disable2fa,
   getPresenceStatus,
+  getAdminChatbotQueries,
+  solveAdminChatbotQuery,
 } from "../services/api";
 import MailModule from "../components/mail/MailModule";
 import ChatModule from "../components/chat/ChatModule";
@@ -91,6 +96,17 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [errorMsg, setErrorMsg] = useState("");
+
+  const [chatbotQueries, setChatbotQueries] = useState([]);
+  const [chatbotStats, setChatbotStats] = useState({ total: 0, solved: 0, pending: 0 });
+  const [loadingChatbotQueries, setLoadingChatbotQueries] = useState(false);
+  const [chatbotFilter, setChatbotFilter] = useState("all");
+  const [chatbotSearch, setChatbotSearch] = useState("");
+  const [solutionInputs, setSolutionInputs] = useState({});
+  const [solvingQueryId, setSolvingQueryId] = useState(null);
+  const [selectedChatbotUserId, setSelectedChatbotUserId] = useState(null);
+  const [chatbotChatFilter, setChatbotChatFilter] = useState("all");
+  const chatbotChatEndRef = useRef(null);
 
   const [twoFactorLoading, setTwoFactorLoading] = useState(false);
   const [show2faSetupModal, setShow2faSetupModal] = useState(false);
@@ -422,7 +438,52 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     }
   }, [token, reportFilter]);
 
+  // Fetches all user queries to MailChat AI filtered by status
+  const fetchChatbotQueries = useCallback(async () => {
+    if (!token) return;
+    setLoadingChatbotQueries(true);
+    try {
+      const res = await getAdminChatbotQueries(token, chatbotFilter);
+      setChatbotQueries(res.queries || []);
+      if (res.stats) setChatbotStats(res.stats);
+    } catch (err) {
+      console.error("Failed to load chatbot queries:", err);
+    } finally {
+      setLoadingChatbotQueries(false);
+    }
+  }, [token, chatbotFilter]);
+
+  // Submits an admin solution for an unresolved/pending chatbot query
+  const handleSolveChatbotQuery = async (queryId) => {
+    const text = (solutionInputs[queryId] || "").trim();
+    if (!text) return;
+    setSolvingQueryId(queryId);
+    try {
+      const res = await solveAdminChatbotQuery(token, queryId, text);
+      const updated = res.queryRecord;
+      setChatbotQueries((prev) =>
+        prev.map((q) => (q._id === queryId ? updated : q))
+      );
+      setSolutionInputs((prev) => ({ ...prev, [queryId]: "" }));
+      showToast("Solution saved and query marked as solved.", "success");
+      fetchChatbotQueries();
+    } catch (err) {
+      showToast(err.message || "Failed to save solution.", "error");
+    } finally {
+      setSolvingQueryId(null);
+    }
+  };
+
   const processedMessageIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    if (activeTab === "chatbot-queries" && selectedChatbotUserId) {
+      const timer = setTimeout(() => {
+        chatbotChatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab, selectedChatbotUserId, chatbotChatFilter, chatbotQueries]);
 
   // Calculates the initial unread chat message count
   const fetchInitialChatsUnread = useCallback(async () => {
@@ -443,12 +504,14 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
     if (activeTab === "users") fetchUsers();
     if (activeTab === "activity") fetchActivity();
     if (activeTab === "reports") fetchReportsData();
+    if (activeTab === "chatbot-queries") fetchChatbotQueries();
     fetchInitialChatsUnread();
   }, [
     activeTab,
     fetchUsers,
     fetchActivity,
     fetchReportsData,
+    fetchChatbotQueries,
     fetchInitialChatsUnread,
   ]);
 
@@ -925,6 +988,32 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
             <button
               onClick={() => {
+                navigate("/admin/chatbot-queries");
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full px-3.5 py-3 rounded-xl text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer ${activeTab === "chatbot-queries"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <Bot className="w-4.5 h-4.5 shrink-0" />
+                <span>Chatbot Queries</span>
+              </div>
+              {chatbotStats.pending > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-bold ${activeTab === "chatbot-queries"
+                    ? "bg-white/20 text-white"
+                    : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                    }`}
+                >
+                  {chatbotStats.pending}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
                 navigate("/admin/settings");
                 setMobileSidebarOpen(false);
               }}
@@ -991,6 +1080,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
               {activeTab === "users" && "Users & Roles"}
               {activeTab === "activity" && "Platform Activity"}
               {activeTab === "reports" && "Reported Accounts"}
+              {activeTab === "chatbot-queries" && "Chatbot Queries"}
               {(activeTab === "mails" || activeTab === "inbox") &&
                 "Mails"}
               {activeTab === "chats" && "Chats"}
@@ -1081,7 +1171,8 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
         <div
           className={`flex-1 min-h-0 relative flex flex-col ${activeTab === "mails" ||
             activeTab === "inbox" ||
-            activeTab === "chats"
+            activeTab === "chats" ||
+            activeTab === "chatbot-queries"
             ? "p-2 sm:p-4 overflow-hidden"
             : "overflow-y-auto p-4 sm:p-6 lg:p-8"
             }`}
@@ -1754,6 +1845,353 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
               showToast={showToast}
             />
           )}
+
+          {activeTab === "chatbot-queries" && (() => {
+            // Group queries by userId
+            const usersMap = new Map();
+            chatbotQueries.forEach((q) => {
+              const uid = q.userId || "unknown";
+              if (!usersMap.has(uid)) {
+                usersMap.set(uid, {
+                  userId: uid,
+                  userName: q.userName || "User",
+                  userEmail: q.userEmail || "",
+                  queries: [],
+                  pendingCount: 0,
+                  solvedCount: 0,
+                  latestAt: q.createdAt,
+                  latestQuery: q.query,
+                });
+              }
+              const entry = usersMap.get(uid);
+              entry.queries.push(q);
+              if (q.status === "solved") entry.solvedCount += 1;
+              else entry.pendingCount += 1;
+              if (new Date(q.createdAt) > new Date(entry.latestAt)) {
+                entry.latestAt = q.createdAt;
+                entry.latestQuery = q.query;
+              }
+            });
+
+            const term = chatbotSearch.trim().toLowerCase();
+            const groupedUsers = Array.from(usersMap.values())
+              .filter((u) => {
+                if (!term) return true;
+                return (
+                  (u.userName || "").toLowerCase().includes(term) ||
+                  (u.userEmail || "").toLowerCase().includes(term) ||
+                  u.queries.some((q) => (q.query || "").toLowerCase().includes(term))
+                );
+              })
+              .sort((a, b) => new Date(b.latestAt) - new Date(a.latestAt));
+
+            const activeUserGroup =
+              groupedUsers.find((u) => u.userId === selectedChatbotUserId) || null;
+
+            const chatMessages = activeUserGroup
+              ? [...activeUserGroup.queries].sort(
+                  (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+                )
+              : [];
+
+            return (
+              <div className="flex-1 min-h-0 flex flex-col lg:flex-row rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                {/* Left Pane: Users List */}
+                <div
+                  className={`w-full lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col min-h-0 shrink-0 ${activeUserGroup ? "hidden lg:flex" : "flex flex-1 lg:flex-initial"
+                    }`}
+                >
+                  <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          Users ({groupedUsers.length})
+                        </span>
+                        {chatbotStats.pending > 0 && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                            {chatbotStats.pending} Pending
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={chatbotFilter}
+                          onChange={(e) => setChatbotFilter(e.target.value)}
+                          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="all">All</option>
+                          <option value="pending">Pending</option>
+                          <option value="solved">Solved</option>
+                        </select>
+                        <button
+                          onClick={fetchChatbotQueries}
+                          title="Refresh"
+                          className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${loadingChatbotQueries ? "animate-spin" : ""}`} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={chatbotSearch}
+                        onChange={(e) => setChatbotSearch(e.target.value)}
+                        placeholder="Search user..."
+                        className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/40"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {loadingChatbotQueries ? (
+                      <div className="py-16 flex flex-col items-center justify-center text-slate-400">
+                        <Loader2 className="w-6 h-6 animate-spin text-indigo-600 mb-2" />
+                        <span className="text-xs font-semibold">Loading users...</span>
+                      </div>
+                    ) : groupedUsers.length === 0 ? (
+                      <div className="p-8 text-center text-slate-400">
+                        <Bot className="w-9 h-9 text-indigo-500 mx-auto mb-2 opacity-80" />
+                        <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                          No Users Found
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Users who ask questions to MailChat AI will appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      groupedUsers.map((u) => {
+                        const isSelected = activeUserGroup?.userId === u.userId;
+                        return (
+                          <button
+                            key={u.userId}
+                            onClick={() => setSelectedChatbotUserId(u.userId)}
+                            className={`w-full p-3.5 text-left flex items-center gap-3 transition-colors cursor-pointer ${isSelected
+                              ? "bg-indigo-50 dark:bg-indigo-950/50 border-l-4 border-l-indigo-600"
+                              : "hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                              }`}
+                          >
+                            <UserAvatar
+                              name={u.userName}
+                              fallback={(u.userName || "U").slice(0, 2).toUpperCase()}
+                              size="sm"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                  {u.userName}
+                                </span>
+                                {u.pendingCount > 0 ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 shrink-0">
+                                    {u.pendingCount} Pending
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                    Solved
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-500 truncate mt-0.5">
+                                {u.userEmail || u.userId}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Pane: Chat Area */}
+                <div
+                  className={`flex-1 flex flex-col min-h-0 bg-slate-50/50 dark:bg-slate-950/40 ${activeUserGroup ? "flex" : "hidden lg:flex"
+                    }`}
+                >
+                  {!activeUserGroup ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400">
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3">
+                        <Bot className="w-7 h-7" />
+                      </div>
+                      <div className="text-base font-bold text-slate-800 dark:text-slate-200">
+                        Select a User
+                      </div>
+                      <p className="text-xs text-slate-500 max-w-sm mt-1">
+                        Click a user on the left to view their MailChat AI queries and reply to any pending ones.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Chat Header */}
+                      <div className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            onClick={() => setSelectedChatbotUserId(null)}
+                            className="lg:hidden p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer"
+                            title="Back to users"
+                          >
+                            <ArrowLeft className="w-4 h-4" />
+                          </button>
+                          <UserAvatar
+                            name={activeUserGroup.userName}
+                            fallback={(activeUserGroup.userName || "U").slice(0, 2).toUpperCase()}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {activeUserGroup.userName}
+                            </div>
+                            <div className="text-xs text-slate-500 truncate">
+                              {activeUserGroup.userEmail || activeUserGroup.userId}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto shrink-0">
+                          {[
+                            { key: "all", label: `All (${chatMessages.length})` },
+                            { key: "solved", label: `Solved (${activeUserGroup.solvedCount})` },
+                            { key: "pending", label: `Pending (${activeUserGroup.pendingCount})` },
+                          ].map((opt) => (
+                            <button
+                              key={opt.key}
+                              onClick={() => setChatbotChatFilter(opt.key)}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${chatbotChatFilter === opt.key
+                                ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs"
+                                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                                }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Chat Conversation Area */}
+                      <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-6">
+                        {(() => {
+                          const visibleMessages = chatMessages.filter((q) => {
+                            if (chatbotChatFilter === "all") return true;
+                            return q.status === chatbotChatFilter;
+                          });
+
+                          if (visibleMessages.length === 0) {
+                            return (
+                              <div className="py-16 text-center text-xs text-slate-400">
+                                No {chatbotChatFilter} queries in this conversation.
+                              </div>
+                            );
+                          }
+
+                          return visibleMessages.map((item) => {
+                          const isSolved = item.status === "solved";
+                          const draft = solutionInputs[item._id] ?? "";
+                          const isSaving = solvingQueryId === item._id;
+
+                          return (
+                            <div key={item._id} className="space-y-2.5">
+                              {/* User Query (Left Bubble) */}
+                              <div className="flex flex-col items-start gap-1">
+                                <div className="max-w-[92%] sm:max-w-[75%] px-4 py-2.5 rounded-2xl rounded-bl-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
+                                  <div className="flex items-center justify-between gap-3 mb-1">
+                                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                      {activeUserGroup.userName} •{" "}
+                                      {item.createdAt
+                                        ? new Date(item.createdAt).toLocaleTimeString([], {
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                          })
+                                        : ""}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${isSolved
+                                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                                        : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                                        }`}
+                                    >
+                                      {isSolved ? "Solved" : "Pending"}
+                                    </span>
+                                  </div>
+                                  <p className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-wrap break-words">
+                                    {item.query}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Chatbot Response (Right Bubble) */}
+                              <div className="flex flex-col items-end gap-1">
+                                <div className="max-w-[92%] sm:max-w-[75%] px-4 py-2.5 rounded-2xl rounded-br-xs bg-indigo-600 text-white shadow-xs">
+                                  <div className="text-[11px] font-bold text-indigo-100 flex items-center gap-1 mb-0.5">
+                                    <Bot className="w-3 h-3" />
+                                    <span>MailChat AI</span>
+                                  </div>
+                                  <p className="text-sm whitespace-pre-wrap break-words">
+                                    {item.botResponse}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Admin Solution (Right Emerald Bubble) OR Inline Reply Box if Pending */}
+                              {item.adminSolution ? (
+                                <div className="flex flex-col items-end gap-1">
+                                  <div className="max-w-[92%] sm:max-w-[75%] px-4 py-2.5 rounded-2xl rounded-br-xs bg-emerald-600 text-white shadow-xs">
+                                    <div className="text-[11px] font-bold text-emerald-100 flex items-center gap-1 mb-0.5">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      <span>Admin Solution</span>
+                                    </div>
+                                    <p className="text-sm whitespace-pre-wrap break-words">
+                                      {item.adminSolution}
+                                    </p>
+                                  </div>
+                                </div>
+                              ) : !isSolved ? (
+                                <div className="flex justify-end">
+                                  <div className="w-full sm:w-[75%] flex items-center gap-2 p-2 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60">
+                                    <input
+                                      type="text"
+                                      value={draft}
+                                      onChange={(e) =>
+                                        setSolutionInputs((prev) => ({
+                                          ...prev,
+                                          [item._id]: e.target.value,
+                                        }))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" && !isSaving && draft.trim()) {
+                                          handleSolveChatbotQuery(item._id);
+                                        }
+                                      }}
+                                      placeholder="Write solution for this pending query..."
+                                      className="flex-1 px-3 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500/40"
+                                    />
+                                    <button
+                                      onClick={() => handleSolveChatbotQuery(item._id)}
+                                      disabled={isSaving || !draft.trim()}
+                                      className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                                    >
+                                      {isSaving ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Send className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>Send</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        });
+                        })()}
+                        <div ref={chatbotChatEndRef} />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {activeTab === "settings" && (
             <div className="w-full max-w-4xl mx-auto space-y-6">

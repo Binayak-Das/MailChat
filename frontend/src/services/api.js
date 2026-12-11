@@ -1137,3 +1137,91 @@ export async function shareMeetingToChats(token, code, payload) {
   }
   return data;
 }
+
+// Logs a user's MailChat AI query and bot response for admin review
+export async function logChatbotQuery(token, { query, botResponse, botStatus }) {
+  const response = await fetch(`${API_BASE_URL}/chatbot/queries`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ query, botResponse, botStatus })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to log chatbot query');
+  }
+  return data;
+}
+
+// Admin: fetches all users' chatbot queries and solved/pending counts
+export async function getAdminChatbotQueries(token, status = 'all') {
+  const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+  const response = await fetch(`${API_BASE_URL}/admin/chatbot-queries${qs}`, {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch chatbot queries');
+  }
+  return data;
+}
+
+// Admin: submits a manual solution for a chatbot query and marks it solved
+export async function solveAdminChatbotQuery(token, queryId, solution) {
+  const response = await fetch(`${API_BASE_URL}/admin/chatbot-queries/${queryId}/solve`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ solution })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to save chatbot solution');
+  }
+  return data;
+}
+
+// Fetches the current user's MailChat AI query history (including admin solutions)
+export async function getMyChatbotQueries(token) {
+  const response = await fetch(`${API_BASE_URL}/chatbot/queries/my`, {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch chatbot history');
+  }
+  return data;
+}
+
+// Looks up an existing admin-provided solution for an out-of-scope question
+export async function lookupChatbotSolution(token, queryText) {
+  const response = await fetch(
+    `${API_BASE_URL}/chatbot/lookup?q=${encodeURIComponent(queryText)}`,
+    {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    }
+  );
+
+  const data = await response.json();
+  if (!response.ok) {
+    return { found: false };
+  }
+  return data;
+}

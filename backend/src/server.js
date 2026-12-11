@@ -17,6 +17,7 @@ import contactRoutes from "./routes/contactRoutes.js";
 import reportRoutes from "./routes/reportRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import meetingRoutes from "./routes/meetingRoutes.js";
+import chatbotRoutes from "./routes/chatbotRoutes.js";
 import Chat from "./models/Chat.js";
 import Message from "./models/Message.js";
 import Meeting from "./models/Meeting.js";
@@ -100,6 +101,7 @@ app.use("/api/contacts", contactRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/meetings", meetingRoutes);
+app.use("/api/chatbot", chatbotRoutes);
 
 app.get("/api/health", (req, res) => {
   res.status(200).json({
