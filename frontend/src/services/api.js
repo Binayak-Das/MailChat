@@ -220,10 +220,31 @@ export async function resetPassword({ email, otp, resetToken, newPassword }) {
   return data;
 }
 
-// Sends a new email with optional attachments and category
-export async function sendEmail({ to, subject, body, attachments = [], category }, token) {
+// Sends a new email with optional attachments, category, and optional draftId
+export async function sendEmail({ to, subject, body, attachments = [], category, draftId }, token) {
   const response = await fetch(`${API_BASE_URL}/emails/send`, {
     method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ to, subject, body, attachments, category, draftId })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to deliver email');
+  }
+  return data;
+}
+
+// Saves or updates an email draft
+export async function saveDraft({ draftId, to, subject, body, attachments = [], category }, token) {
+  const url = draftId
+    ? `${API_BASE_URL}/emails/drafts/${draftId}`
+    : `${API_BASE_URL}/emails/drafts`;
+  const response = await fetch(url, {
+    method: draftId ? 'PUT' : 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`
@@ -233,7 +254,7 @@ export async function sendEmail({ to, subject, body, attachments = [], category 
 
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(data.message || 'Failed to deliver email');
+    throw new Error(data.message || 'Failed to save draft');
   }
   return data;
 }

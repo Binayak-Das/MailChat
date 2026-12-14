@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   sendEmail,
+  saveDraft,
   getEmails,
   getEmailThread,
   deleteEmail,
@@ -17,6 +18,8 @@ const router = express.Router();
 router.use(protect);
 
 router.post('/send', sendEmail);
+router.post('/drafts', saveDraft);
+router.put('/drafts/:id', saveDraft);
 router.get('/', getEmails);
 router.get('/check-recipient', checkRecipient);
 router.get('/:id/thread', getEmailThread);

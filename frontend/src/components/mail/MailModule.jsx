@@ -24,7 +24,8 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowLeft,
-  ChevronsUpDown
+  ChevronsUpDown,
+  Save
 } from 'lucide-react';
 import {
   getEmails,
@@ -35,7 +36,8 @@ import {
   toggleStarEmail,
   markEmailAsRead,
   checkRecipientEmail,
-  sendEmail
+  sendEmail,
+  saveDraft
 } from '../../services/api';
 
 // Strips Re:/Fwd: prefixes so replies and threads group together
@@ -98,6 +100,8 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
   const [selectedEmail, setSelectedEmail] = useState(null);
 
   const [composeOpen, setComposeOpen] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [composeData, setComposeData] = useState({ to: '', subject: '', body: '', category: 'Work' });
   const [attachments, setAttachments] = useState([]);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
@@ -178,14 +182,20 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
 
   const inboxEmails = emails.filter((e) => e.folder === 'inbox');
   const unreadEmailCount = inboxEmails.filter((e) => e.unread).length;
-  const starredEmailCount = emails.filter((e) => e.starred).length;
+  const starredEmailCount = emails.filter((e) => e.starred && !e.isDraft && e.folder !== 'drafts').length;
+  const draftsCount = emails.filter((e) => e.folder === 'drafts' || e.isDraft).length;
 
   useEffect(() => {
     onUnreadCountChange?.(unreadEmailCount);
   }, [unreadEmailCount, onUnreadCountChange]);
 
   const displayedEmails = emails.filter((e) => {
-    if (mailFolder === 'starred') {
+    const isDraftItem = e.folder === 'drafts' || e.isDraft;
+    if (mailFolder === 'drafts') {
+      if (!isDraftItem) return false;
+    } else if (isDraftItem) {
+      return false;
+    } else if (mailFolder === 'starred') {
       if (!e.starred) return false;
     } else if (mailFolder === 'sent') {
       if (e.folder !== 'sent' && !e.isSent) return false;
@@ -254,8 +264,12 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     }
   };
 
-  // Opens an email, loads its full thread, and marks it as read
+  // Opens an email, loads its full thread, and marks it as read (or opens compose for drafts)
   const handleSelectEmail = async (email) => {
+    if (email.folder === 'drafts' || email.isDraft) {
+      handleOpenDraft(email);
+      return;
+    }
     setSelectedEmail(email);
     setQuickReplyText('');
     setReplyAttachments([]);
@@ -460,7 +474,7 @@ ${emailToForward.body || ''}`;
       return;
     }
 
-    const isAlreadyTrash = target.folder === 'trash' || permanent;
+    const isAlreadyTrash = target.folder === 'trash' || target.folder === 'drafts' || target.isDraft || permanent;
 
     if (isAlreadyTrash) {
       setEmails((prev) => prev.filter((e) => e.id !== id));
@@ -468,7 +482,7 @@ ${emailToForward.body || ''}`;
       if (selectedEmail?.id === id) {
         setSelectedEmail(null);
       }
-      showToast('Email permanently deleted from trash');
+      showToast(target.folder === 'drafts' || target.isDraft ? 'Draft discarded' : 'Email permanently deleted from trash');
       if (token) {
         try {
           await deleteEmail(token, id, true);
@@ -552,12 +566,16 @@ ${emailToForward.body || ''}`;
     }
 
     const idsToProcess = [...selectedEmailIds];
-    const isTrashFolder = mailFolder === 'trash';
+    const isPermanentFolder = mailFolder === 'trash' || mailFolder === 'drafts';
 
-    if (isTrashFolder) {
+    if (isPermanentFolder) {
       setEmails((prev) => prev.filter((e) => !idsToProcess.includes(e.id)));
       setSelectedEmailIds([]);
-      showToast(`${idsToProcess.length} email(s) permanently deleted`);
+      showToast(
+        mailFolder === 'drafts'
+          ? `${idsToProcess.length} draft(s) discarded`
+          : `${idsToProcess.length} email(s) permanently deleted`
+      );
 
       if (token) {
         for (const id of idsToProcess) {
@@ -685,6 +703,124 @@ ${emailToForward.body || ''}`;
     }
   };
 
+  // Opens a blank compose modal
+  const handleOpenNewCompose = () => {
+    setEditingDraftId(null);
+    setComposeData({ to: '', subject: '', body: '', category: 'Work' });
+    setAttachments([]);
+    setComposeError('');
+    setRecipientValid(null);
+    setComposeOpen(true);
+  };
+
+  // Opens an existing draft in the compose modal for editing
+  const handleOpenDraft = (draft) => {
+    setEditingDraftId(draft.id);
+    setComposeData({
+      to: draft.recipientEmail || '',
+      subject: draft.subject || '',
+      body: draft.body || '',
+      category: draft.category || 'Work'
+    });
+    setAttachments(Array.isArray(draft.attachments) ? [...draft.attachments] : []);
+    setComposeError('');
+    setRecipientValid(null);
+    setComposeOpen(true);
+  };
+
+  // Saves the current compose content as a draft
+  const handleSaveDraft = async (silent = false) => {
+    const cleanTo = composeData.to.trim().toLowerCase();
+    const cleanSubject = composeData.subject.trim();
+    const cleanBody = composeData.body.trim();
+
+    if (!cleanTo && !cleanSubject && !cleanBody && attachments.length === 0) {
+      if (!silent) {
+        setComposeError('Write a recipient, subject, or message before saving a draft.');
+      }
+      return false;
+    }
+
+    if (!token) return false;
+    setIsSavingDraft(true);
+    setComposeError('');
+
+    try {
+      const res = await saveDraft(
+        {
+          draftId: editingDraftId || undefined,
+          to: cleanTo,
+          subject: cleanSubject,
+          body: composeData.body,
+          attachments,
+          category: composeData.category || 'Direct Mail'
+        },
+        token
+      );
+
+      if (res.success && res.draft) {
+        setEditingDraftId(res.draft.id);
+        setEmails((prev) => {
+          const exists = prev.some((e) => e.id === res.draft.id);
+          if (exists) {
+            return prev.map((e) => (e.id === res.draft.id ? res.draft : e));
+          }
+          return [res.draft, ...prev];
+        });
+        showToast('Draft saved');
+        return true;
+      }
+      return false;
+    } catch (err) {
+      if (!silent) {
+        setComposeError(err.message || 'Failed to save draft.');
+        showToast(err.message || 'Failed to save draft');
+      }
+      return false;
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  // Closes the compose modal, auto-saving as a draft if there is unsent content
+  const handleCloseCompose = async () => {
+    const hasContent =
+      composeData.to.trim() ||
+      composeData.subject.trim() ||
+      composeData.body.trim() ||
+      attachments.length > 0;
+
+    if (hasContent && token && !isSending) {
+      await handleSaveDraft(true);
+    }
+
+    setComposeOpen(false);
+    setEmojiPickerOpen(false);
+    setComposeError('');
+  };
+
+  // Discards the compose modal (and deletes the draft if editing one)
+  const handleDiscardCompose = async () => {
+    const draftToDelete = editingDraftId;
+    setComposeOpen(false);
+    setEditingDraftId(null);
+    setComposeData({ to: '', subject: '', body: '', category: 'Work' });
+    setAttachments([]);
+    setComposeError('');
+    setEmojiPickerOpen(false);
+    setRecipientValid(null);
+
+    if (draftToDelete) {
+      setEmails((prev) => prev.filter((e) => e.id !== draftToDelete));
+      showToast('Draft discarded');
+      if (token) {
+        try {
+          await deleteEmail(token, draftToDelete, true);
+        } catch {}
+      }
+    }
+  };
+
   // Validates and sends a newly composed email
   const handleSendCompose = async (e) => {
     e.preventDefault();
@@ -710,19 +846,26 @@ ${emailToForward.body || ''}`;
     setIsSending(true);
 
     try {
+      const sentFromDraftId = editingDraftId;
       const res = await sendEmail(
         {
           to: cleanTo,
           subject: cleanSubject,
           body: cleanBody || '(Media attachment)',
           attachments,
-          category: composeData.category || 'Direct Mail'
+          category: composeData.category || 'Direct Mail',
+          draftId: sentFromDraftId || undefined
         },
         token
       );
 
       if (res.success && res.email) {
-        setEmails((prev) => [res.email, ...prev]);
+        setEmails((prev) => {
+          const withoutDraft = sentFromDraftId
+            ? prev.filter((item) => item.id !== sentFromDraftId)
+            : prev;
+          return [res.email, ...withoutDraft];
+        });
 
         if (cleanTo === (user.email || '').toLowerCase()) {
           const inboxCopy = {
@@ -734,6 +877,7 @@ ${emailToForward.body || ''}`;
           setEmails((prev) => [inboxCopy, ...prev]);
         }
 
+        setEditingDraftId(null);
         setComposeData({ to: '', subject: '', body: '', category: 'Work' });
         setAttachments([]);
         setComposeOpen(false);
@@ -815,7 +959,7 @@ ${emailToForward.body || ''}`;
       <div className="p-2.5 sm:p-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 bg-slate-50/70 dark:bg-slate-950/60 shrink-0">
         <div className="flex items-center gap-2 max-w-full overflow-x-auto scrollbar-none pb-0.5 md:pb-0">
           <button
-            onClick={() => setComposeOpen(true)}
+            onClick={handleOpenNewCompose}
             className="shrink-0 px-3.5 sm:px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer whitespace-nowrap active:scale-95"
           >
             <Plus className="w-4 h-4 shrink-0" />
@@ -861,6 +1005,21 @@ ${emailToForward.body || ''}`;
             >
               <Send className="w-3.5 h-3.5 shrink-0" />
               <span>Sent</span>
+            </button>
+
+            <button
+              onClick={() => { setMailFolder('drafts'); setSelectedEmail(null); }}
+              className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                mailFolder === 'drafts' ? 'bg-emerald-600 text-white' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>Drafts</span>
+              {draftsCount > 0 && (
+                <span className="text-[10px] bg-white/25 px-1.5 py-0.2 rounded-full shrink-0">
+                  {draftsCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -957,6 +1116,15 @@ ${emailToForward.body || ''}`;
                         <span>Delete Permanently</span>
                       </button>
                     </>
+                  ) : mailFolder === 'drafts' ? (
+                    <button
+                      onClick={handleDeleteSelected}
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                      title="Discard selected drafts"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Discard Drafts</span>
+                    </button>
                   ) : mailFolder !== 'sent' ? (
                     <button
                       onClick={handleDeleteSelected}
@@ -1012,6 +1180,16 @@ ${emailToForward.body || ''}`;
                     Click the star icon on any message to star it.
                   </span>
                 </div>
+              ) : mailFolder === 'drafts' ? (
+                <div className="py-20 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium flex flex-col items-center justify-center gap-2">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mb-1 shadow-xs">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <span className="font-bold text-slate-900 dark:text-white text-base">No Saved Drafts</span>
+                  <span className="text-xs text-slate-400 max-w-xs">
+                    Drafts you save or close while composing will appear here.
+                  </span>
+                </div>
               ) : mailFolder === 'trash' ? (
                 <div className="py-20 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium flex flex-col items-center justify-center gap-2">
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-1 shadow-xs">
@@ -1061,10 +1239,17 @@ ${emailToForward.body || ''}`;
                       </button>
 
                       <div className="flex items-center gap-1.5 sm:gap-2 max-w-[110px] xs:max-w-[140px] sm:w-56 shrink-0 truncate">
-                        <span className={`text-sm truncate ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-semibold text-slate-700 dark:text-slate-300'}`}>
-                          {mailFolder === 'sent' || email.isSent ? `To: ${email.recipient || email.recipientEmail}` : email.sender}
-                        </span>
-                        {getThreadCount(email) > 1 && (
+                        {email.folder === 'drafts' || email.isDraft ? (
+                          <span className="text-sm truncate font-semibold text-slate-700 dark:text-slate-300">
+                            <span className="text-rose-600 dark:text-rose-400 font-bold mr-1.5">Draft</span>
+                            {email.recipient || email.recipientEmail ? `To: ${email.recipient || email.recipientEmail}` : '(No Recipient)'}
+                          </span>
+                        ) : (
+                          <span className={`text-sm truncate ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-semibold text-slate-700 dark:text-slate-300'}`}>
+                            {mailFolder === 'sent' || email.isSent ? `To: ${email.recipient || email.recipientEmail}` : email.sender}
+                          </span>
+                        )}
+                        {getThreadCount(email) > 1 && !(email.folder === 'drafts' || email.isDraft) && (
                           <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 shrink-0 select-none">
                             {getThreadCount(email)}
                           </span>
@@ -1076,20 +1261,32 @@ ${emailToForward.body || ''}`;
 
                       <div className="flex-1 min-w-0 flex items-center gap-2 truncate">
                         <span className={`text-sm truncate ${email.unread ? 'font-bold text-slate-900 dark:text-slate-100' : 'font-medium text-slate-800 dark:text-slate-200'}`}>
-                          {email.subject}
+                          {email.subject || '(No Subject)'}
                         </span>
                         {email.attachments && email.attachments.length > 0 && (
                           <Paperclip className="w-3.5 h-3.5 text-blue-500 shrink-0" title={`${email.attachments.length} attachment(s)`} />
                         )}
                         <span className="text-xs text-slate-400 dark:text-slate-500 truncate hidden md:inline">
-                          — {email.snippet}
+                          — {email.snippet || (email.folder === 'drafts' || email.isDraft ? 'Click to continue editing' : '')}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                       <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                        {mailFolder === 'trash' ? (
+                        {mailFolder === 'drafts' || email.isDraft ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteEmail(email.id, true);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                            title="Discard Draft"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : mailFolder === 'trash' ? (
                           <>
                             <button
                               type="button"
@@ -1663,13 +1860,14 @@ ${emailToForward.body || ''}`;
         <div className="fixed inset-x-3 bottom-3 sm:inset-x-auto sm:right-6 sm:bottom-6 z-50 sm:w-140 max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-5">
           <div className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between shrink-0 select-none">
             <div className="flex items-center gap-2">
-              <Send className="w-4 h-4" />
-              <span className="font-bold text-sm">New Message</span>
+              {editingDraftId ? <FileText className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+              <span className="font-bold text-sm">{editingDraftId ? 'Edit Draft' : 'New Message'}</span>
             </div>
             <button
               type="button"
-              onClick={() => setComposeOpen(false)}
+              onClick={handleCloseCompose}
               className="p-1 hover:bg-white/20 rounded-lg cursor-pointer transition-colors"
+              title="Save & Close"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1849,18 +2047,33 @@ ${emailToForward.body || ''}`;
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setComposeOpen(false);
-                    setAttachments([]);
-                    setComposeError('');
-                  }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                  onClick={handleDiscardCompose}
+                  disabled={isSending || isSavingDraft}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors disabled:opacity-50"
                 >
                   Discard
                 </button>
                 <button
+                  type="button"
+                  onClick={() => handleSaveDraft(false)}
+                  disabled={isSending || isSavingDraft}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  {isSavingDraft ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save Draft</span>
+                    </>
+                  )}
+                </button>
+                <button
                   type="submit"
-                  disabled={isSending}
+                  disabled={isSending || isSavingDraft}
                   className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white flex items-center gap-2 shadow-md shadow-blue-600/20 cursor-pointer transition-all active:scale-95"
                 >
                   {isSending ? (

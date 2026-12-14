@@ -133,11 +133,22 @@ function App() {
         <Route
           path="/"
           element={
-            <LandingPage
-              currentUser={currentUser}
-              onLogin={handleLogin}
-              onLogout={handleLogout}
-            />
+            loading ? (
+              <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+                <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+              </div>
+            ) : currentUser ? (
+              <Navigate
+                to={currentUser.role === 'admin' ? '/admin/users' : '/dashboard/inbox'}
+                replace
+              />
+            ) : (
+              <LandingPage
+                currentUser={currentUser}
+                onLogin={handleLogin}
+                onLogout={handleLogout}
+              />
+            )
           }
         />
 
@@ -203,7 +214,13 @@ function App() {
 
         <Route
           path="/dashboard"
-          element={<Navigate to="/dashboard/inbox" replace />}
+          element={
+            currentUser?.role === 'admin' ? (
+              <Navigate to="/admin/users" replace />
+            ) : (
+              <Navigate to="/dashboard/inbox" replace />
+            )
+          }
         />
         <Route
           path="/dashboard/:module"

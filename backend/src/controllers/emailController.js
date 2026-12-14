@@ -33,7 +33,7 @@ const normalizeSubject = (subj) => {
 // Send an internal email, link it to a thread, and notify the recipient
 export const sendEmail = async (req, res) => {
   try {
-    const { to, subject, body, attachments = [], category = 'Direct Mail', threadId, replyTo } = req.body;
+    const { to, subject, body, attachments = [], category = 'Direct Mail', threadId, replyTo, draftId } = req.body;
 
     if (!to || !to.trim()) {
       return res.status(400).json({
@@ -106,6 +106,7 @@ export const sendEmail = async (req, res) => {
     if (!resolvedThreadId) {
       const cleanSubject = normalizeSubject(subject);
       const existingThreadEmail = await Email.findOne({
+        isDraft: { $ne: true },
         $or: [
           { sender: req.user._id, recipient: recipientUser._id },
           { sender: recipientUser._id, recipient: req.user._id }
@@ -142,6 +143,10 @@ export const sendEmail = async (req, res) => {
     if (!resolvedThreadId) {
       newEmail.threadId = newEmail._id;
       await newEmail.save();
+    }
+
+    if (draftId) {
+      await Email.deleteOne({ _id: draftId, sender: req.user._id, isDraft: true });
     }
 
     const io = req.app.get('io');
@@ -222,54 +227,64 @@ export const getEmails = async (req, res) => {
     if (folder === 'inbox') {
       query = {
         recipient: userId,
+        isDraft: { $ne: true },
         deletedByRecipient: false,
         permanentlyDeletedByRecipient: { $ne: true }
       };
     } else if (folder === 'sent') {
-
       query = {
-        sender: userId
+        sender: userId,
+        isDraft: { $ne: true }
+      };
+    } else if (folder === 'drafts') {
+      query = {
+        sender: userId,
+        isDraft: true
       };
     } else if (folder === 'starred') {
       query = {
         $or: [
-          { recipient: userId, isStarredByRecipient: true, deletedByRecipient: false, permanentlyDeletedByRecipient: { $ne: true } },
-          { sender: userId, isStarredBySender: true }
+          { recipient: userId, isDraft: { $ne: true }, isStarredByRecipient: true, deletedByRecipient: false, permanentlyDeletedByRecipient: { $ne: true } },
+          { sender: userId, isDraft: { $ne: true }, isStarredBySender: true }
         ]
       };
     } else if (folder === 'trash') {
-
       query = {
         recipient: userId,
+        isDraft: { $ne: true },
         deletedByRecipient: true,
         permanentlyDeletedByRecipient: { $ne: true }
       };
     } else {
-
       query = {
         $or: [
-          { recipient: userId, permanentlyDeletedByRecipient: { $ne: true } },
+          { recipient: userId, isDraft: { $ne: true }, permanentlyDeletedByRecipient: { $ne: true } },
           { sender: userId }
         ]
       };
     }
 
-    const emails = await Email.find(query).sort({ createdAt: -1 });
-    const emailUserIds = emails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]);
+    const sortField = folder === 'drafts' ? { updatedAt: -1 } : { createdAt: -1 };
+    const emails = await Email.find(query).sort(sortField);
+    const emailUserIds = emails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]).filter(Boolean);
     const usersMap = await getUsersMap(emailUserIds, req.firebaseToken);
 
     const formatted = emails.map((e) => {
       const isSentByMe = e.sender.toString() === userId.toString();
       const isStarred = isSentByMe ? e.isStarredBySender : e.isStarredByRecipient;
       const senderUser = usersMap.get(e.sender?.toString());
-      const recipientUser = usersMap.get(e.recipient?.toString());
+      const recipientUser = e.recipient ? usersMap.get(e.recipient?.toString()) : null;
 
       let emailFolder = 'inbox';
-      if (isSentByMe && (folder === 'sent' || e.recipient.toString() !== userId.toString())) {
+      if (e.isDraft) {
+        emailFolder = 'drafts';
+      } else if (isSentByMe && (folder === 'sent' || e.recipient.toString() !== userId.toString())) {
         emailFolder = 'sent';
       } else if (e.deletedByRecipient) {
         emailFolder = 'trash';
       }
+
+      const displayDate = e.isDraft ? (e.updatedAt || e.createdAt) : e.createdAt;
 
       return {
         id: e._id,
@@ -278,21 +293,22 @@ export const getEmails = async (req, res) => {
         sender: e.senderName,
         senderEmail: e.senderEmail,
         senderAvatar: senderUser?.avatar || '',
-        recipient: e.recipientName,
-        recipientEmail: e.recipientEmail,
+        recipient: e.recipientName || '',
+        recipientEmail: e.recipientEmail || '',
         recipientAvatar: recipientUser?.avatar || '',
-        subject: e.subject,
-        body: e.body,
-        snippet: e.snippet,
+        subject: e.subject || '',
+        body: e.body || '',
+        snippet: e.snippet || '',
         attachments: e.attachments || [],
         category: e.category || 'General',
-        time: formatEmailTime(e.createdAt),
-        date: formatEmailDate(e.createdAt),
-        unread: isSentByMe ? false : !e.isRead,
+        time: formatEmailTime(displayDate),
+        date: formatEmailDate(displayDate),
+        unread: e.isDraft ? false : (isSentByMe ? false : !e.isRead),
         starred: isStarred,
         folder: emailFolder,
-        isSent: isSentByMe,
-        canDelete: !isSentByMe
+        isDraft: Boolean(e.isDraft),
+        isSent: e.isDraft ? false : isSentByMe,
+        canDelete: e.isDraft ? true : !isSentByMe
       };
     });
 
@@ -338,6 +354,7 @@ export const getEmailThread = async (req, res) => {
     const cleanSubject = normalizeSubject(baseEmail.subject);
 
     const threadEmails = await Email.find({
+      isDraft: { $ne: true },
       $or: [
         { threadId: targetThreadId },
         { _id: targetThreadId },
@@ -428,6 +445,15 @@ export const deleteEmail = async (req, res) => {
     }
 
     const userId = req.user._id.toString();
+
+    if (email.isDraft && email.sender.toString() === userId) {
+      await Email.deleteOne({ _id: id });
+      return res.status(200).json({
+        success: true,
+        action: 'permanent',
+        message: 'Draft discarded.'
+      });
+    }
 
     if (email.sender.toString() === userId) {
       return res.status(403).json({
@@ -541,6 +567,15 @@ export const toggleStarEmail = async (req, res) => {
 
     const userId = req.user._id.toString();
 
+    if (email.isDraft && email.sender.toString() === userId) {
+      await Email.deleteOne({ _id: id });
+      return res.status(200).json({
+        success: true,
+        action: 'permanent',
+        message: 'Draft discarded.'
+      });
+    }
+
     if (email.sender.toString() === userId) {
       email.isStarredBySender = !email.isStarredBySender;
     }
@@ -627,6 +662,126 @@ export const checkRecipient = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message || 'Failed to check recipient'
+    });
+  }
+};
+
+// Create or update a draft email for the current user
+export const saveDraft = async (req, res) => {
+  try {
+    const targetDraftId = req.params.id || req.body.draftId || null;
+    const { to = '', subject = '', body = '', attachments = [], category = 'Direct Mail', threadId = null, replyTo = null } = req.body;
+
+    const cleanTo = (to || '').toLowerCase().trim();
+    const cleanSubject = (subject || '').trim();
+    const cleanBody = (body || '').trim();
+
+    if (!cleanTo && !cleanSubject && !cleanBody && (!Array.isArray(attachments) || attachments.length === 0)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot save an empty draft.'
+      });
+    }
+
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      const totalSize = attachments.reduce((sum, a) => sum + (Number(a.size) || 0), 0);
+      if (totalSize > 12 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          message: 'Total attachments size cannot exceed 12MB per draft'
+        });
+      }
+    }
+
+    const validAttachments = Array.isArray(attachments)
+      ? attachments.map((att) => ({
+          name: att.name || 'attachment',
+          size: Number(att.size) || 0,
+          type: att.type || 'application/octet-stream',
+          data: att.data || ''
+        }))
+      : [];
+
+    let recipientUser = null;
+    if (cleanTo) {
+      recipientUser = await getUserByEmail(cleanTo, req.firebaseToken).catch(() => null);
+    }
+
+    const snippetText = cleanBody.replace(/\s+/g, ' ');
+    const snippet = snippetText.length > 90 ? `${snippetText.slice(0, 90)}...` : snippetText;
+
+    let draft;
+    if (targetDraftId) {
+      draft = await Email.findOne({ _id: targetDraftId, sender: req.user._id, isDraft: true });
+      if (!draft) {
+        return res.status(404).json({
+          success: false,
+          message: 'Draft not found.'
+        });
+      }
+      draft.recipient = recipientUser ? recipientUser._id : '';
+      draft.recipientName = recipientUser ? recipientUser.name : '';
+      draft.recipientEmail = cleanTo;
+      draft.subject = cleanSubject;
+      draft.body = body || '';
+      draft.snippet = snippet;
+      draft.attachments = validAttachments;
+      draft.category = (category || 'Direct Mail').trim() || 'Direct Mail';
+      if (threadId) draft.threadId = threadId;
+      if (replyTo) draft.replyTo = replyTo;
+      await draft.save();
+    } else {
+      draft = await Email.create({
+        sender: req.user._id,
+        senderName: req.user.name,
+        senderEmail: req.user.email,
+        recipient: recipientUser ? recipientUser._id : '',
+        recipientName: recipientUser ? recipientUser.name : '',
+        recipientEmail: cleanTo,
+        subject: cleanSubject,
+        body: body || '',
+        snippet,
+        attachments: validAttachments,
+        category: (category || 'Direct Mail').trim() || 'Direct Mail',
+        threadId: threadId || undefined,
+        replyTo: replyTo || undefined,
+        isDraft: true,
+        isRead: true
+      });
+    }
+
+    const displayDate = draft.updatedAt || draft.createdAt;
+
+    return res.status(targetDraftId ? 200 : 201).json({
+      success: true,
+      message: 'Draft saved',
+      draft: {
+        id: draft._id,
+        threadId: draft.threadId || draft._id,
+        replyTo: draft.replyTo || null,
+        sender: draft.senderName,
+        senderEmail: draft.senderEmail,
+        recipient: draft.recipientName || '',
+        recipientEmail: draft.recipientEmail || '',
+        subject: draft.subject || '',
+        body: draft.body || '',
+        snippet: draft.snippet || '',
+        attachments: draft.attachments || [],
+        category: draft.category || 'Direct Mail',
+        time: formatEmailTime(displayDate),
+        date: formatEmailDate(displayDate),
+        unread: false,
+        starred: draft.isStarredBySender || false,
+        folder: 'drafts',
+        isDraft: true,
+        isSent: false,
+        canDelete: true
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to save draft'
     });
   }
 };

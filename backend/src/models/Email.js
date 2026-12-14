@@ -39,31 +39,36 @@ const emailSchema = new mongoose.Schema(
     },
     recipient: {
       type: String,
-      required: true
+      default: ''
     },
     recipientName: {
       type: String,
-      required: true,
+      default: '',
       trim: true
     },
     recipientEmail: {
       type: String,
-      required: true,
+      default: '',
       lowercase: true,
       trim: true
     },
     subject: {
       type: String,
-      required: true,
+      default: '',
       trim: true
     },
     body: {
       type: String,
-      required: true
+      default: ''
     },
     snippet: {
       type: String,
       default: ''
+    },
+    isDraft: {
+      type: Boolean,
+      default: false,
+      index: true
     },
     attachments: [attachmentSchema],
     category: {
@@ -111,6 +116,7 @@ const emailSchema = new mongoose.Schema(
 );
 
 emailSchema.index({ sender: 1, createdAt: -1 });
+emailSchema.index({ sender: 1, isDraft: 1, updatedAt: -1 });
 emailSchema.index({ recipient: 1, createdAt: -1 });
 emailSchema.index({ recipientEmail: 1 });
 emailSchema.index({ senderEmail: 1 });
