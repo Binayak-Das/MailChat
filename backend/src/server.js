@@ -22,6 +22,7 @@ import Chat from "./models/Chat.js";
 import Message from "./models/Message.js";
 import Meeting from "./models/Meeting.js";
 import { updateUser } from "./utils/userStore.js";
+import { startEmailScheduler } from "./utils/emailScheduler.js";
 
 dotenv.config();
 
@@ -899,6 +900,7 @@ const startServer = async () => {
     server.listen(PORT, () => {
       console.log("✅ Server is LIVE on PORT " + PORT);
       startKeepAlive();
+      startEmailScheduler(io);
     });
   } catch (err) {
     console.error("Failed to start server:", err);

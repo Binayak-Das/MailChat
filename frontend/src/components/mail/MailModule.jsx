@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { cookieStorage } from '../../services/storage';
+import { getSocket } from '../../services/socket';
 import UserAvatar from '../common/UserAvatar';
+import ScheduleCalendarModal from './ScheduleCalendarModal';
 import {
   Inbox,
   Star,
@@ -25,7 +27,11 @@ import {
   ChevronUp,
   ArrowLeft,
   ChevronsUpDown,
-  Save
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  CalendarClock,
+  Clock
 } from 'lucide-react';
 import {
   getEmails,
@@ -37,7 +43,10 @@ import {
   markEmailAsRead,
   checkRecipientEmail,
   sendEmail,
-  saveDraft
+  saveDraft,
+  toggleSpamEmail,
+  emptySpam,
+  rescheduleEmail
 } from '../../services/api';
 
 // Strips Re:/Fwd: prefixes so replies and threads group together
@@ -111,6 +120,9 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
   const [recipientChecking, setRecipientChecking] = useState(false);
   const [recipientValid, setRecipientValid] = useState(null);
   const [previewMedia, setPreviewMedia] = useState(null);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [isScheduling, setIsScheduling] = useState(false);
 
   const [quickReplyText, setQuickReplyText] = useState('');
   const [threadMessages, setThreadMessages] = useState([]);
@@ -180,10 +192,25 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     });
   }, [user.email, token]);
 
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return;
+    const handleScheduledSent = (payload) => {
+      showToast(`Scheduled email "${payload?.subject || 'Message'}" was delivered!`);
+      fetchEmailsData(false);
+    };
+    socket.on('scheduled_email_sent', handleScheduledSent);
+    return () => {
+      socket.off('scheduled_email_sent', handleScheduledSent);
+    };
+  }, [token]);
+
   const inboxEmails = emails.filter((e) => e.folder === 'inbox');
   const unreadEmailCount = inboxEmails.filter((e) => e.unread).length;
-  const starredEmailCount = emails.filter((e) => e.starred && !e.isDraft && e.folder !== 'drafts').length;
+  const starredEmailCount = emails.filter((e) => e.starred && !e.isDraft && !e.isScheduled && e.folder !== 'drafts' && e.folder !== 'spam').length;
   const draftsCount = emails.filter((e) => e.folder === 'drafts' || e.isDraft).length;
+  const scheduledCount = emails.filter((e) => e.folder === 'scheduled' || e.isScheduled).length;
+  const spamCount = emails.filter((e) => e.folder === 'spam').length;
 
   useEffect(() => {
     onUnreadCountChange?.(unreadEmailCount);
@@ -191,12 +218,19 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
 
   const displayedEmails = emails.filter((e) => {
     const isDraftItem = e.folder === 'drafts' || e.isDraft;
+    const isScheduledItem = e.folder === 'scheduled' || e.isScheduled;
     if (mailFolder === 'drafts') {
       if (!isDraftItem) return false;
     } else if (isDraftItem) {
       return false;
+    } else if (mailFolder === 'scheduled') {
+      if (!isScheduledItem) return false;
+    } else if (isScheduledItem) {
+      return false;
+    } else if (mailFolder === 'spam') {
+      if (e.folder !== 'spam') return false;
     } else if (mailFolder === 'starred') {
-      if (!e.starred) return false;
+      if (!e.starred || e.folder === 'spam') return false;
     } else if (mailFolder === 'sent') {
       if (e.folder !== 'sent' && !e.isSent) return false;
     } else {
@@ -566,7 +600,11 @@ ${emailToForward.body || ''}`;
     }
 
     const idsToProcess = [...selectedEmailIds];
-    const isPermanentFolder = mailFolder === 'trash' || mailFolder === 'drafts';
+    const isPermanentFolder =
+      mailFolder === 'trash' ||
+      mailFolder === 'drafts' ||
+      mailFolder === 'spam' ||
+      mailFolder === 'scheduled';
 
     if (isPermanentFolder) {
       setEmails((prev) => prev.filter((e) => !idsToProcess.includes(e.id)));
@@ -574,7 +612,9 @@ ${emailToForward.body || ''}`;
       showToast(
         mailFolder === 'drafts'
           ? `${idsToProcess.length} draft(s) discarded`
-          : `${idsToProcess.length} email(s) permanently deleted`
+          : mailFolder === 'scheduled'
+            ? `${idsToProcess.length} scheduled email(s) cancelled`
+            : `${idsToProcess.length} email(s) permanently deleted`
       );
 
       if (token) {
@@ -618,6 +658,209 @@ ${emailToForward.body || ''}`;
           await restoreEmail(token, id);
         } catch {}
       }
+    }
+  };
+
+  // Marks or unmarks a single email as spam
+  const handleToggleSpam = async (id, markAsSpam) => {
+    const targetFolder = markAsSpam ? 'spam' : 'inbox';
+    setEmails((prev) =>
+      prev.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              folder: targetFolder,
+              isSpam: markAsSpam,
+              spamReason: markAsSpam ? 'Marked as spam by recipient' : ''
+            }
+          : e
+      )
+    );
+    if (selectedEmail?.id === id) {
+      setSelectedEmail(null);
+    }
+    showToast(markAsSpam ? 'Moved to Spam' : 'Marked as Not Spam — moved to Inbox');
+
+    if (token) {
+      try {
+        await toggleSpamEmail(token, id, markAsSpam);
+      } catch (err) {
+        showToast(err.message || 'Failed to update spam status');
+        fetchEmailsData(false);
+      }
+    }
+  };
+
+  // Marks or unmarks all selected emails as spam
+  const handleToggleSpamSelected = async (markAsSpam) => {
+    if (selectedEmailIds.length === 0) return;
+    const idsToUpdate = [...selectedEmailIds];
+    const targetFolder = markAsSpam ? 'spam' : 'inbox';
+
+    setEmails((prev) =>
+      prev.map((e) =>
+        idsToUpdate.includes(e.id)
+          ? {
+              ...e,
+              folder: targetFolder,
+              isSpam: markAsSpam,
+              spamReason: markAsSpam ? 'Marked as spam by recipient' : ''
+            }
+          : e
+      )
+    );
+    setSelectedEmailIds([]);
+    showToast(
+      markAsSpam
+        ? `${idsToUpdate.length} email(s) reported as spam`
+        : `${idsToUpdate.length} email(s) moved to Inbox`
+    );
+
+    if (token) {
+      for (const id of idsToUpdate) {
+        try {
+          await toggleSpamEmail(token, id, markAsSpam);
+        } catch {}
+      }
+    }
+  };
+
+  // Permanently deletes all emails in the spam folder
+  const handleEmptySpam = async () => {
+    const spamItems = emails.filter((e) => e.folder === 'spam');
+    if (spamItems.length === 0) {
+      showToast('Spam folder is already empty');
+      return;
+    }
+
+    setEmails((prev) => prev.filter((e) => e.folder !== 'spam'));
+    setSelectedEmailIds([]);
+    if (selectedEmail?.folder === 'spam') {
+      setSelectedEmail(null);
+    }
+    showToast(`Cleared ${spamItems.length} spam email(s) permanently`);
+    if (token) {
+      try {
+        await emptySpam(token);
+      } catch (err) {
+        showToast(err.message || 'Failed to empty spam');
+      }
+    }
+  };
+
+  // Validates compose fields before opening the schedule calendar modal
+  const handleOpenScheduleFromCompose = () => {
+    setComposeError('');
+    const cleanTo = composeData.to.trim().toLowerCase();
+    const cleanSubject = composeData.subject.trim();
+    const cleanBody = composeData.body.trim();
+
+    if (!cleanTo) {
+      setComposeError('Please provide a recipient email address before scheduling.');
+      return;
+    }
+    if (!cleanSubject) {
+      setComposeError('Please provide an email subject before scheduling.');
+      return;
+    }
+    if (!cleanBody && attachments.length === 0) {
+      setComposeError('Please write a message body or attach media before scheduling.');
+      return;
+    }
+    setScheduleModalOpen(true);
+  };
+
+  // Schedules the composed email for the selected calendar date & time
+  const handleConfirmScheduleCompose = async (scheduledAtIso) => {
+    const cleanTo = composeData.to.trim().toLowerCase();
+    const cleanSubject = composeData.subject.trim();
+    const cleanBody = composeData.body.trim();
+
+    setIsScheduling(true);
+    setComposeError('');
+
+    try {
+      const sentFromDraftId = editingDraftId;
+      const res = await sendEmail(
+        {
+          to: cleanTo,
+          subject: cleanSubject,
+          body: cleanBody || '(Media attachment)',
+          attachments,
+          category: composeData.category || 'Direct Mail',
+          draftId: sentFromDraftId || undefined,
+          scheduledAt: scheduledAtIso
+        },
+        token
+      );
+
+      if (res.success && res.email) {
+        setEmails((prev) => {
+          const withoutDraft = sentFromDraftId
+            ? prev.filter((item) => item.id !== sentFromDraftId)
+            : prev;
+          return [res.email, ...withoutDraft];
+        });
+
+        setScheduleModalOpen(false);
+        setEditingDraftId(null);
+        setComposeData({ to: '', subject: '', body: '', category: 'Work' });
+        setAttachments([]);
+        setComposeOpen(false);
+        setEmojiPickerOpen(false);
+        setRecipientValid(null);
+
+        setMailFolder('scheduled');
+        setSelectedEmail(null);
+        showToast(res.message || 'Email scheduled successfully!');
+      }
+    } catch (err) {
+      setComposeError(err.message || 'Failed to schedule email.');
+      showToast(err.message || 'Failed to schedule email');
+      setScheduleModalOpen(false);
+    } finally {
+      setIsScheduling(false);
+    }
+  };
+
+  // Reschedules an existing pending scheduled email
+  const handleConfirmReschedule = async (scheduledAtIso) => {
+    if (!rescheduleTarget) return;
+    setIsScheduling(true);
+    try {
+      const res = await rescheduleEmail(token, rescheduleTarget.id, scheduledAtIso);
+      if (res.success) {
+        setEmails((prev) =>
+          prev.map((item) =>
+            item.id === rescheduleTarget.id
+              ? {
+                  ...item,
+                  scheduledAt: res.email?.scheduledAt || scheduledAtIso,
+                  scheduleStatus: 'pending',
+                  time: res.email?.time || item.time,
+                  date: res.email?.date || item.date
+                }
+              : item
+          )
+        );
+        if (selectedEmail?.id === rescheduleTarget.id) {
+          setSelectedEmail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  scheduledAt: res.email?.scheduledAt || scheduledAtIso,
+                  scheduleStatus: 'pending'
+                }
+              : null
+          );
+        }
+        setRescheduleTarget(null);
+        showToast(res.message || 'Email rescheduled!');
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to reschedule email');
+    } finally {
+      setIsScheduling(false);
     }
   };
 
@@ -870,7 +1113,7 @@ ${emailToForward.body || ''}`;
         if (cleanTo === (user.email || '').toLowerCase()) {
           const inboxCopy = {
             ...res.email,
-            folder: 'inbox',
+            folder: res.email.isSpam ? 'spam' : 'inbox',
             unread: true,
             canDelete: true
           };
@@ -1023,6 +1266,36 @@ ${emailToForward.body || ''}`;
             </button>
 
             <button
+              onClick={() => { setMailFolder('scheduled'); setSelectedEmail(null); }}
+              className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                mailFolder === 'scheduled' ? 'bg-violet-600 text-white' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              <span>Scheduled</span>
+              {scheduledCount > 0 && (
+                <span className="text-[10px] bg-white/25 px-1.5 py-0.2 rounded-full shrink-0">
+                  {scheduledCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => { setMailFolder('spam'); setSelectedEmail(null); }}
+              className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                mailFolder === 'spam' ? 'bg-orange-600 text-white' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>Spam</span>
+              {spamCount > 0 && (
+                <span className="text-[10px] bg-white/25 px-1.5 py-0.2 rounded-full shrink-0">
+                  {spamCount}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => { setMailFolder('trash'); setSelectedEmail(null); }}
               className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                 mailFolder === 'trash' ? 'bg-rose-600 text-white' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1116,6 +1389,34 @@ ${emailToForward.body || ''}`;
                         <span>Delete Permanently</span>
                       </button>
                     </>
+                  ) : mailFolder === 'spam' ? (
+                    <>
+                      <button
+                        onClick={() => handleToggleSpamSelected(false)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                        title="Mark selected as not spam"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Not Spam</span>
+                      </button>
+                      <button
+                        onClick={handleDeleteSelected}
+                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                        title="Permanently delete selected spam"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Forever</span>
+                      </button>
+                    </>
+                  ) : mailFolder === 'scheduled' ? (
+                    <button
+                      onClick={handleDeleteSelected}
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                      title="Cancel selected scheduled emails"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Cancel Scheduled</span>
+                    </button>
                   ) : mailFolder === 'drafts' ? (
                     <button
                       onClick={handleDeleteSelected}
@@ -1126,14 +1427,24 @@ ${emailToForward.body || ''}`;
                       <span>Discard Drafts</span>
                     </button>
                   ) : mailFolder !== 'sent' ? (
-                    <button
-                      onClick={handleDeleteSelected}
-                      className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
-                      title="Move selected to Trash"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Move to Trash</span>
-                    </button>
+                    <>
+                      <button
+                        onClick={() => handleToggleSpamSelected(true)}
+                        className="px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                        title="Report selected as Spam"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>Report Spam</span>
+                      </button>
+                      <button
+                        onClick={handleDeleteSelected}
+                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 flex items-center gap-1 font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                        title="Move selected to Trash"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Move to Trash</span>
+                      </button>
+                    </>
                   ) : (
                     <span
                       className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 flex items-center gap-1 select-none"
@@ -1154,6 +1465,17 @@ ${emailToForward.body || ''}`;
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Empty Trash Now</span>
+                </button>
+              )}
+
+              {mailFolder === 'spam' && selectedEmailIds.length === 0 && displayedEmails.length > 0 && (
+                <button
+                  onClick={handleEmptySpam}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/40 border border-orange-200 dark:border-orange-900/60 flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                  title="Permanently delete all spam emails"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Empty Spam Now</span>
                 </button>
               )}
             </div>
@@ -1188,6 +1510,26 @@ ${emailToForward.body || ''}`;
                   <span className="font-bold text-slate-900 dark:text-white text-base">No Saved Drafts</span>
                   <span className="text-xs text-slate-400 max-w-xs">
                     Drafts you save or close while composing will appear here.
+                  </span>
+                </div>
+              ) : mailFolder === 'scheduled' ? (
+                <div className="py-20 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium flex flex-col items-center justify-center gap-2">
+                  <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/40 text-violet-600 flex items-center justify-center mb-1 shadow-xs">
+                    <CalendarClock className="w-6 h-6" />
+                  </div>
+                  <span className="font-bold text-slate-900 dark:text-white text-base">No Scheduled Emails</span>
+                  <span className="text-xs text-slate-400 max-w-xs">
+                    Use Schedule Send in Compose to pick a calendar date and time for automatic delivery.
+                  </span>
+                </div>
+              ) : mailFolder === 'spam' ? (
+                <div className="py-20 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium flex flex-col items-center justify-center gap-2">
+                  <div className="w-12 h-12 rounded-2xl bg-orange-50 dark:bg-orange-950/40 text-orange-500 flex items-center justify-center mb-1 shadow-xs">
+                    <ShieldAlert className="w-6 h-6" />
+                  </div>
+                  <span className="font-bold text-slate-900 dark:text-white text-base">No Spam Messages</span>
+                  <span className="text-xs text-slate-400 max-w-xs">
+                    Emails flagged as spam or reported by you will appear here.
                   </span>
                 </div>
               ) : mailFolder === 'trash' ? (
@@ -1244,6 +1586,11 @@ ${emailToForward.body || ''}`;
                             <span className="text-rose-600 dark:text-rose-400 font-bold mr-1.5">Draft</span>
                             {email.recipient || email.recipientEmail ? `To: ${email.recipient || email.recipientEmail}` : '(No Recipient)'}
                           </span>
+                        ) : email.folder === 'scheduled' || email.isScheduled ? (
+                          <span className="text-sm truncate font-semibold text-slate-700 dark:text-slate-300">
+                            <span className="text-violet-600 dark:text-violet-400 font-bold mr-1.5">Scheduled</span>
+                            To: {email.recipient || email.recipientEmail}
+                          </span>
                         ) : (
                           <span className={`text-sm truncate ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-semibold text-slate-700 dark:text-slate-300'}`}>
                             {mailFolder === 'sent' || email.isSent ? `To: ${email.recipient || email.recipientEmail}` : email.sender}
@@ -1286,6 +1633,56 @@ ${emailToForward.body || ''}`;
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        ) : mailFolder === 'scheduled' || email.isScheduled ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRescheduleTarget(email);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 cursor-pointer transition-colors"
+                              title="Reschedule date & time"
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteEmail(email.id, true);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                              title="Cancel scheduled email"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : mailFolder === 'spam' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleSpam(email.id, false);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer transition-colors"
+                              title="Not Spam (Move to Inbox)"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteEmail(email.id, true);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                              title="Delete Permanently"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         ) : mailFolder === 'trash' ? (
                           <>
                             <button
@@ -1325,17 +1722,30 @@ ${emailToForward.body || ''}`;
                               <Forward className="w-3.5 h-3.5" />
                             </button>
                             {email.folder !== 'sent' && !email.isSent && email.canDelete !== false ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteEmail(email.id, false);
-                                }}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
-                                title="Move to Trash"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleSpam(email.id, true);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer transition-colors"
+                                  title="Report Spam"
+                                >
+                                  <ShieldAlert className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteEmail(email.id, false);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                                  title="Move to Trash"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
                             ) : (
                               <span className="p-1.5 text-slate-400" title="Sent (Locked)">
                                 <Lock className="w-3.5 h-3.5 text-amber-500" />
@@ -1345,14 +1755,30 @@ ${emailToForward.body || ''}`;
                         )}
                       </div>
 
-                      {email.category && (
-                        <span className="hidden lg:inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                          {email.category}
+                      {email.isScheduled && email.scheduledAt ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 whitespace-nowrap">
+                          <Clock className="w-3 h-3" />
+                          <span>
+                            {new Date(email.scheduledAt).toLocaleString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: 'numeric',
+                              minute: '2-digit'
+                            })}
+                          </span>
                         </span>
+                      ) : (
+                        <>
+                          {email.category && (
+                            <span className="hidden lg:inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                              {email.category}
+                            </span>
+                          )}
+                          <span className={`text-xs whitespace-nowrap ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-500 dark:text-slate-400'}`}>
+                            {email.time}
+                          </span>
+                        </>
                       )}
-                      <span className={`text-xs whitespace-nowrap ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-500 dark:text-slate-400'}`}>
-                        {email.time}
-                      </span>
                     </div>
                   </div>
                 );
@@ -1435,6 +1861,44 @@ ${emailToForward.body || ''}`;
                         <Lock className="w-3.5 h-3.5" />
                         <span className="hidden md:inline">Sent (Permanent)</span>
                       </div>
+                    ) : selectedEmail.folder === 'scheduled' || selectedEmail.isScheduled ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => setRescheduleTarget(selectedEmail)}
+                          className="px-2 py-1.5 rounded-xl text-xs font-bold text-violet-700 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/40 bg-white dark:bg-slate-800 border border-violet-200 dark:border-violet-800 flex items-center gap-1 cursor-pointer shadow-xs transition-colors shrink-0"
+                          title="Reschedule date & time"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5 text-violet-600" />
+                          <span className="hidden md:inline">Reschedule</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteEmail(selectedEmail.id, true)}
+                          className="px-2 py-1.5 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 flex items-center gap-1 cursor-pointer shadow-xs transition-colors shrink-0"
+                          title="Cancel scheduled email"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                          <span className="hidden md:inline">Cancel Schedule</span>
+                        </button>
+                      </div>
+                    ) : selectedEmail.folder === 'spam' ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => handleToggleSpam(selectedEmail.id, false)}
+                          className="px-2 py-1.5 rounded-xl text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 cursor-pointer shadow-xs transition-colors shrink-0"
+                          title="Mark as Not Spam"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="hidden md:inline">Not Spam</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteEmail(selectedEmail.id, true)}
+                          className="px-2 py-1.5 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 flex items-center gap-1 cursor-pointer shadow-xs transition-colors shrink-0"
+                          title="Delete permanently"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                          <span className="hidden md:inline">Delete Forever</span>
+                        </button>
+                      </div>
                     ) : selectedEmail.folder === 'trash' ? (
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -1455,13 +1919,22 @@ ${emailToForward.body || ''}`;
                         </button>
                       </div>
                     ) : (
-                      <button
-                        onClick={() => handleDeleteEmail(selectedEmail.id, false)}
-                        className="p-1.5 sm:p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-                        title="Move to trash"
-                      >
-                        <Trash2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => handleToggleSpam(selectedEmail.id, true)}
+                          className="p-1.5 sm:p-2 rounded-xl text-slate-500 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer shrink-0"
+                          title="Report Spam"
+                        >
+                          <ShieldAlert className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteEmail(selectedEmail.id, false)}
+                          className="p-1.5 sm:p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                          title="Move to trash"
+                        >
+                          <Trash2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                        </button>
+                      </div>
                     )}
 
                     <button
@@ -1477,6 +1950,50 @@ ${emailToForward.body || ''}`;
                 <h2 className="text-base sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight break-words">
                   {normalizeSubject(selectedEmail.subject)}
                 </h2>
+
+                {selectedEmail.folder === 'spam' && (
+                  <div className="mt-3 p-3 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-orange-800 dark:text-orange-300">
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-orange-600" />
+                      <span>
+                        <strong>Spam Warning:</strong> {selectedEmail.spamReason || 'This message was marked as spam.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSpam(selectedEmail.id, false)}
+                      className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 font-bold hover:bg-orange-100 cursor-pointer shrink-0"
+                    >
+                      Not Spam
+                    </button>
+                  </div>
+                )}
+
+                {(selectedEmail.folder === 'scheduled' || selectedEmail.isScheduled) && selectedEmail.scheduledAt && (
+                  <div className="mt-3 p-3 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-violet-800 dark:text-violet-300">
+                      <CalendarClock className="w-4 h-4 shrink-0 text-violet-600" />
+                      <span>
+                        <strong>Scheduled Delivery:</strong>{' '}
+                        {new Date(selectedEmail.scheduledAt).toLocaleString('en-US', {
+                          weekday: 'short',
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit'
+                        })}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRescheduleTarget(selectedEmail)}
+                      className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 font-bold hover:bg-violet-100 cursor-pointer shrink-0"
+                    >
+                      Change Date / Time
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7 space-y-4">
@@ -2072,8 +2589,18 @@ ${emailToForward.body || ''}`;
                   )}
                 </button>
                 <button
+                  type="button"
+                  onClick={handleOpenScheduleFromCompose}
+                  disabled={isSending || isSavingDraft || isScheduling}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                  title="Schedule email for a specific calendar date & time"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>Schedule</span>
+                </button>
+                <button
                   type="submit"
-                  disabled={isSending || isSavingDraft}
+                  disabled={isSending || isSavingDraft || isScheduling}
                   className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white flex items-center gap-2 shadow-md shadow-blue-600/20 cursor-pointer transition-all active:scale-95"
                 >
                   {isSending ? (
@@ -2128,6 +2655,24 @@ ${emailToForward.body || ''}`;
           </div>
         </div>
       )}
+      <ScheduleCalendarModal
+        isOpen={scheduleModalOpen}
+        title="Schedule Email Send"
+        confirmLabel="Schedule Email"
+        onClose={() => setScheduleModalOpen(false)}
+        onConfirm={handleConfirmScheduleCompose}
+        isSubmitting={isScheduling}
+      />
+
+      <ScheduleCalendarModal
+        isOpen={Boolean(rescheduleTarget)}
+        initialDate={rescheduleTarget?.scheduledAt}
+        title="Reschedule Email"
+        confirmLabel="Update Schedule"
+        onClose={() => setRescheduleTarget(null)}
+        onConfirm={handleConfirmReschedule}
+        isSubmitting={isScheduling}
+      />
     </div>
   );
 }

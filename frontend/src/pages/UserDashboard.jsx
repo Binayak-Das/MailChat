@@ -385,8 +385,7 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
 
     // Alerts the user and refreshes notifications when a new email arrives
     const handleNewEmail = (emailData) => {
-      const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
-      if (audioPref !== 'false') playWhatsAppNotificationSound();
+      if (emailData?.isSpam) return;
       setUnreadEmailCount((prev) => prev + 1);
       fetchNotificationsData();
       sendDesktopNotification(`New Email from ${emailData.sender || 'Someone'}`, {
@@ -410,8 +409,10 @@ export default function UserDashboard({ user = {}, onLogout, onUserUpdate }) {
     // Adds a new notification to state and triggers sound/desktop alerts
     const handleNewNotification = (notif) => {
       setNotifications((prev) => [notif, ...prev.filter((n) => (n.id || n._id) !== (notif.id || notif._id))]);
-      const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
-      if (audioPref !== 'false') playWhatsAppNotificationSound();
+      if (notif?.type !== 'email') {
+        const audioPref = cookieStorage.getItem('mailchat_pref_audio_alerts');
+        if (audioPref !== 'false') playWhatsAppNotificationSound();
+      }
       sendDesktopNotification(notif.title, {
         body: notif.message,
         tag: `notif-${notif.id || notif._id}`

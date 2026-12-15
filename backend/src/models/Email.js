@@ -108,6 +108,42 @@ const emailSchema = new mongoose.Schema(
     deletedBySender: {
       type: Boolean,
       default: false
+    },
+    isSpamByRecipient: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    spamReason: {
+      type: String,
+      default: ''
+    },
+    spamDetectedAt: {
+      type: Date,
+      default: null
+    },
+    isScheduled: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    scheduledAt: {
+      type: Date,
+      default: null,
+      index: true
+    },
+    scheduleStatus: {
+      type: String,
+      enum: ['none', 'pending', 'processing', 'sent', 'cancelled', 'failed'],
+      default: 'none'
+    },
+    scheduleError: {
+      type: String,
+      default: ''
+    },
+    sentAt: {
+      type: Date,
+      default: null
     }
   },
   {
@@ -118,6 +154,8 @@ const emailSchema = new mongoose.Schema(
 emailSchema.index({ sender: 1, createdAt: -1 });
 emailSchema.index({ sender: 1, isDraft: 1, updatedAt: -1 });
 emailSchema.index({ recipient: 1, createdAt: -1 });
+emailSchema.index({ recipient: 1, isSpamByRecipient: 1, createdAt: -1 });
+emailSchema.index({ isScheduled: 1, scheduleStatus: 1, scheduledAt: 1 });
 emailSchema.index({ recipientEmail: 1 });
 emailSchema.index({ senderEmail: 1 });
 emailSchema.index({ threadId: 1, createdAt: 1 });

@@ -220,15 +220,15 @@ export async function resetPassword({ email, otp, resetToken, newPassword }) {
   return data;
 }
 
-// Sends a new email with optional attachments, category, and optional draftId
-export async function sendEmail({ to, subject, body, attachments = [], category, draftId }, token) {
+// Sends a new email with optional attachments, category, draftId, and optional scheduledAt
+export async function sendEmail({ to, subject, body, attachments = [], category, draftId, threadId, replyTo, scheduledAt }, token) {
   const response = await fetch(`${API_BASE_URL}/emails/send`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`
     },
-    body: JSON.stringify({ to, subject, body, attachments, category, draftId })
+    body: JSON.stringify({ to, subject, body, attachments, category, draftId, threadId, replyTo, scheduledAt })
   });
 
   const data = await response.json();
@@ -323,6 +323,58 @@ export async function emptyTrash(token) {
   const data = await response.json();
   if (!response.ok) {
     throw new Error(data.message || 'Failed to empty trash');
+  }
+  return data;
+}
+
+// Marks or unmarks an email as spam
+export async function toggleSpamEmail(token, emailId, isSpam, reason = '') {
+  const response = await fetch(`${API_BASE_URL}/emails/${emailId}/spam`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ isSpam, reason })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update spam status');
+  }
+  return data;
+}
+
+// Permanently deletes all emails in the spam folder
+export async function emptySpam(token) {
+  const response = await fetch(`${API_BASE_URL}/emails/spam/empty`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to empty spam');
+  }
+  return data;
+}
+
+// Reschedules a pending scheduled email to a new date and time
+export async function rescheduleEmail(token, emailId, scheduledAt) {
+  const response = await fetch(`${API_BASE_URL}/emails/${emailId}/reschedule`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ scheduledAt })
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to reschedule email');
   }
   return data;
 }

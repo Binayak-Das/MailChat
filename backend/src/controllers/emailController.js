@@ -2,6 +2,7 @@ import Email from '../models/Email.js';
 import Notification from '../models/Notification.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
 import { getUserByEmail, getUsersMap } from '../utils/userStore.js';
+import { detectSpam } from '../utils/spamDetector.js';
 
 // Format a date into a short HH:MM time string
 const formatEmailTime = (dateObj) => {
@@ -33,7 +34,7 @@ const normalizeSubject = (subj) => {
 // Send an internal email, link it to a thread, and notify the recipient
 export const sendEmail = async (req, res) => {
   try {
-    const { to, subject, body, attachments = [], category = 'Direct Mail', threadId, replyTo, draftId } = req.body;
+    const { to, subject, body, attachments = [], category = 'Direct Mail', threadId, replyTo, draftId, scheduledAt } = req.body;
 
     if (!to || !to.trim()) {
       return res.status(400).json({
@@ -119,6 +120,40 @@ export const sendEmail = async (req, res) => {
       }
     }
 
+    let scheduleDate = null;
+    if (scheduledAt) {
+      scheduleDate = new Date(scheduledAt);
+      if (Number.isNaN(scheduleDate.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid scheduled date and time.'
+        });
+      }
+      if (scheduleDate.getTime() <= Date.now()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Scheduled date and time must be in the future.'
+        });
+      }
+    }
+
+    const isScheduledEmail = Boolean(scheduleDate);
+    const cleanSenderEmail = (req.user.email || '').toLowerCase().trim();
+    const isKnownSpamSender = !isScheduledEmail
+      ? Boolean(
+          await Email.exists({
+            recipient: recipientUser._id,
+            senderEmail: cleanSenderEmail,
+            isSpamByRecipient: true
+          })
+        )
+      : false;
+    const spamCheck = isScheduledEmail ? { isSpam: false, reason: '' } : detectSpam({ subject, body });
+    const shouldFlagSpam = !isScheduledEmail && (isKnownSpamSender || spamCheck.isSpam);
+    const resolvedSpamReason = isKnownSpamSender
+      ? 'Sender previously marked as spam'
+      : (spamCheck.isSpam ? spamCheck.reason : '');
+
     const newEmail = await Email.create({
       sender: req.user._id,
       senderName: req.user.name,
@@ -137,7 +172,14 @@ export const sendEmail = async (req, res) => {
       isStarredBySender: false,
       isStarredByRecipient: false,
       deletedByRecipient: false,
-      deletedBySender: false
+      deletedBySender: false,
+      isSpamByRecipient: shouldFlagSpam,
+      spamReason: resolvedSpamReason,
+      spamDetectedAt: shouldFlagSpam ? new Date() : null,
+      isScheduled: isScheduledEmail,
+      scheduledAt: scheduleDate,
+      scheduleStatus: isScheduledEmail ? 'pending' : 'none',
+      sentAt: isScheduledEmail ? null : new Date()
     });
 
     if (!resolvedThreadId) {
@@ -151,14 +193,47 @@ export const sendEmail = async (req, res) => {
 
     const io = req.app.get('io');
 
-    await createNotificationAndEmit(io, {
-      userId: recipientUser._id,
-      title: `New Email from ${req.user.name}`,
-      message: `${req.user.name} sent you an email: "${subject.trim()}"`,
-      type: 'email',
-      relatedEmail: newEmail._id,
-      unread: true
-    });
+    if (isScheduledEmail) {
+      return res.status(201).json({
+        success: true,
+        message: `Email scheduled for ${scheduleDate.toLocaleString()}`,
+        email: {
+          id: newEmail._id,
+          threadId: newEmail.threadId,
+          replyTo: newEmail.replyTo,
+          sender: newEmail.senderName,
+          senderEmail: newEmail.senderEmail,
+          recipient: newEmail.recipientName,
+          recipientEmail: newEmail.recipientEmail,
+          subject: newEmail.subject,
+          body: newEmail.body,
+          snippet: newEmail.snippet,
+          attachments: newEmail.attachments,
+          category: newEmail.category,
+          time: formatEmailTime(scheduleDate),
+          date: formatEmailDate(scheduleDate),
+          unread: false,
+          starred: false,
+          folder: 'scheduled',
+          isScheduled: true,
+          scheduledAt: scheduleDate,
+          scheduleStatus: 'pending',
+          isSent: false,
+          canDelete: true
+        }
+      });
+    }
+
+    if (!newEmail.isSpamByRecipient) {
+      await createNotificationAndEmit(io, {
+        userId: recipientUser._id,
+        title: `New Email from ${req.user.name}`,
+        message: `${req.user.name} sent you an email: "${subject.trim()}"`,
+        type: 'email',
+        relatedEmail: newEmail._id,
+        unread: true
+      });
+    }
 
     if (io) {
       io.to(recipientUser._id.toString()).emit('new_email', {
@@ -168,6 +243,7 @@ export const sendEmail = async (req, res) => {
         senderEmail: newEmail.senderEmail,
         subject: newEmail.subject,
         snippet: newEmail.snippet,
+        isSpam: newEmail.isSpamByRecipient,
         createdAt: newEmail.createdAt
       });
     }
@@ -204,6 +280,9 @@ export const sendEmail = async (req, res) => {
         unread: !newEmail.isRead,
         starred: false,
         folder: 'sent',
+        isSpam: Boolean(newEmail.isSpamByRecipient),
+        spamReason: newEmail.spamReason || '',
+        isScheduled: false,
         isSent: true,
         canDelete: false
       }
@@ -228,43 +307,68 @@ export const getEmails = async (req, res) => {
       query = {
         recipient: userId,
         isDraft: { $ne: true },
+        isScheduled: { $ne: true },
+        isSpamByRecipient: { $ne: true },
         deletedByRecipient: false,
         permanentlyDeletedByRecipient: { $ne: true }
       };
     } else if (folder === 'sent') {
       query = {
         sender: userId,
-        isDraft: { $ne: true }
+        isDraft: { $ne: true },
+        isScheduled: { $ne: true },
+        scheduleStatus: { $ne: 'cancelled' }
       };
     } else if (folder === 'drafts') {
       query = {
         sender: userId,
         isDraft: true
       };
+    } else if (folder === 'scheduled') {
+      query = {
+        sender: userId,
+        isDraft: { $ne: true },
+        isScheduled: true,
+        scheduleStatus: { $in: ['pending', 'processing', 'failed'] }
+      };
+    } else if (folder === 'spam') {
+      query = {
+        recipient: userId,
+        isDraft: { $ne: true },
+        isScheduled: { $ne: true },
+        isSpamByRecipient: true,
+        deletedByRecipient: false,
+        permanentlyDeletedByRecipient: { $ne: true }
+      };
     } else if (folder === 'starred') {
       query = {
         $or: [
-          { recipient: userId, isDraft: { $ne: true }, isStarredByRecipient: true, deletedByRecipient: false, permanentlyDeletedByRecipient: { $ne: true } },
-          { sender: userId, isDraft: { $ne: true }, isStarredBySender: true }
+          { recipient: userId, isDraft: { $ne: true }, isScheduled: { $ne: true }, isSpamByRecipient: { $ne: true }, isStarredByRecipient: true, deletedByRecipient: false, permanentlyDeletedByRecipient: { $ne: true } },
+          { sender: userId, isDraft: { $ne: true }, isScheduled: { $ne: true }, isStarredBySender: true }
         ]
       };
     } else if (folder === 'trash') {
       query = {
         recipient: userId,
         isDraft: { $ne: true },
+        isScheduled: { $ne: true },
         deletedByRecipient: true,
         permanentlyDeletedByRecipient: { $ne: true }
       };
     } else {
       query = {
         $or: [
-          { recipient: userId, isDraft: { $ne: true }, permanentlyDeletedByRecipient: { $ne: true } },
-          { sender: userId }
+          { recipient: userId, isDraft: { $ne: true }, isScheduled: { $ne: true }, permanentlyDeletedByRecipient: { $ne: true } },
+          { sender: userId, scheduleStatus: { $ne: 'cancelled' } }
         ]
       };
     }
 
-    const sortField = folder === 'drafts' ? { updatedAt: -1 } : { createdAt: -1 };
+    const sortField = folder === 'drafts'
+      ? { updatedAt: -1 }
+      : folder === 'scheduled'
+        ? { scheduledAt: 1 }
+        : { sentAt: -1, createdAt: -1 };
     const emails = await Email.find(query).sort(sortField);
     const emailUserIds = emails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]).filter(Boolean);
     const usersMap = await getUsersMap(emailUserIds, req.firebaseToken);
@@ -278,13 +382,21 @@ export const getEmails = async (req, res) => {
       let emailFolder = 'inbox';
       if (e.isDraft) {
         emailFolder = 'drafts';
+      } else if (e.isScheduled && e.scheduleStatus !== 'sent') {
+        emailFolder = 'scheduled';
       } else if (isSentByMe && (folder === 'sent' || e.recipient.toString() !== userId.toString())) {
         emailFolder = 'sent';
       } else if (e.deletedByRecipient) {
         emailFolder = 'trash';
+      } else if (e.isSpamByRecipient) {
+        emailFolder = 'spam';
       }
 
-      const displayDate = e.isDraft ? (e.updatedAt || e.createdAt) : e.createdAt;
+      const displayDate = e.isDraft
+        ? (e.updatedAt || e.createdAt)
+        : e.isScheduled && e.scheduledAt
+          ? e.scheduledAt
+          : (e.sentAt || e.createdAt);
 
       return {
         id: e._id,
@@ -303,12 +415,18 @@ export const getEmails = async (req, res) => {
         category: e.category || 'General',
         time: formatEmailTime(displayDate),
         date: formatEmailDate(displayDate),
-        unread: e.isDraft ? false : (isSentByMe ? false : !e.isRead),
+        unread: (e.isDraft || e.isScheduled) ? false : (isSentByMe ? false : !e.isRead),
         starred: isStarred,
         folder: emailFolder,
         isDraft: Boolean(e.isDraft),
-        isSent: e.isDraft ? false : isSentByMe,
-        canDelete: e.isDraft ? true : !isSentByMe
+        isScheduled: Boolean(e.isScheduled && e.scheduleStatus !== 'sent'),
+        scheduledAt: e.scheduledAt || null,
+        scheduleStatus: e.scheduleStatus || 'none',
+        scheduleError: e.scheduleError || '',
+        isSpam: Boolean(e.isSpamByRecipient),
+        spamReason: e.spamReason || '',
+        isSent: (e.isDraft || e.isScheduled) ? false : isSentByMe,
+        canDelete: (e.isDraft || e.isScheduled) ? true : !isSentByMe
       };
     });
 
@@ -355,6 +473,7 @@ export const getEmailThread = async (req, res) => {
 
     const threadEmails = await Email.find({
       isDraft: { $ne: true },
+      isScheduled: { $ne: true },
       $or: [
         { threadId: targetThreadId },
         { _id: targetThreadId },
@@ -409,7 +528,9 @@ export const getEmailThread = async (req, res) => {
         unread: isSentByMe ? false : (unreadIds.some((uid) => uid.toString() === e._id.toString()) ? false : !e.isRead),
         starred: isStarred,
         isMe: isSentByMe,
-        folder: isSentByMe ? 'sent' : (e.deletedByRecipient ? 'trash' : 'inbox'),
+        folder: isSentByMe ? 'sent' : (e.deletedByRecipient ? 'trash' : (e.isSpamByRecipient ? 'spam' : 'inbox')),
+        isSpam: Boolean(e.isSpamByRecipient),
+        spamReason: e.spamReason || '',
         canDelete: !isSentByMe
       };
     });
@@ -452,6 +573,15 @@ export const deleteEmail = async (req, res) => {
         success: true,
         action: 'permanent',
         message: 'Draft discarded.'
+      });
+    }
+
+    if (email.isScheduled && email.scheduleStatus !== 'sent' && email.sender.toString() === userId) {
+      await Email.deleteOne({ _id: id });
+      return res.status(200).json({
+        success: true,
+        action: 'permanent',
+        message: 'Scheduled email cancelled.'
       });
     }
 
@@ -512,6 +642,9 @@ export const restoreEmail = async (req, res) => {
     if (email.recipient.toString() === userId) {
       email.deletedByRecipient = false;
       email.permanentlyDeletedByRecipient = false;
+      email.isSpamByRecipient = false;
+      email.spamReason = '';
+      email.spamDetectedAt = null;
       await email.save();
       return res.status(200).json({
         success: true,
@@ -573,6 +706,15 @@ export const toggleStarEmail = async (req, res) => {
         success: true,
         action: 'permanent',
         message: 'Draft discarded.'
+      });
+    }
+
+    if (email.isScheduled && email.scheduleStatus !== 'sent' && email.sender.toString() === userId) {
+      await Email.deleteOne({ _id: id });
+      return res.status(200).json({
+        success: true,
+        action: 'permanent',
+        message: 'Scheduled email cancelled.'
       });
     }
 
@@ -782,6 +924,153 @@ export const saveDraft = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message || 'Failed to save draft'
+    });
+  }
+};
+
+// Mark or unmark a received email as spam
+export const toggleSpamEmail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isSpam, reason } = req.body || {};
+    const email = await Email.findById(id);
+
+    if (!email) {
+      return res.status(404).json({
+        success: false,
+        message: 'Email not found.'
+      });
+    }
+
+    const userId = req.user._id.toString();
+    if (email.recipient.toString() !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the recipient can mark or unmark an email as spam.'
+      });
+    }
+
+    const nextSpam = typeof isSpam === 'boolean' ? isSpam : !email.isSpamByRecipient;
+    email.isSpamByRecipient = nextSpam;
+    if (nextSpam) {
+      email.deletedByRecipient = false;
+      email.spamReason = (reason || 'Marked as spam by recipient').trim();
+      email.spamDetectedAt = new Date();
+    } else {
+      email.spamReason = '';
+      email.spamDetectedAt = null;
+      await Email.updateMany(
+        {
+          recipient: userId,
+          senderEmail: email.senderEmail,
+          isSpamByRecipient: true,
+          permanentlyDeletedByRecipient: true
+        },
+        { $set: { isSpamByRecipient: false, spamReason: '', spamDetectedAt: null } }
+      );
+    }
+
+    await email.save();
+
+    return res.status(200).json({
+      success: true,
+      isSpam: email.isSpamByRecipient,
+      folder: email.isSpamByRecipient ? 'spam' : 'inbox',
+      message: email.isSpamByRecipient
+        ? 'Email moved to Spam.'
+        : 'Email marked as not spam and moved to Inbox.'
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to update spam status'
+    });
+  }
+};
+
+// Permanently purge all emails currently in the user's spam folder
+export const emptySpam = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const result = await Email.updateMany(
+      { recipient: userId, isSpamByRecipient: true, deletedByRecipient: false },
+      { $set: { permanentlyDeletedByRecipient: true } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `Spam cleared successfully. ${result.modifiedCount} email(s) permanently deleted.`
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to empty spam'
+    });
+  }
+};
+
+// Update the scheduled send date/time of a pending scheduled email
+export const rescheduleEmail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { scheduledAt } = req.body || {};
+
+    if (!scheduledAt) {
+      return res.status(400).json({
+        success: false,
+        message: 'New scheduled date and time is required.'
+      });
+    }
+
+    const scheduleDate = new Date(scheduledAt);
+    if (Number.isNaN(scheduleDate.getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid scheduled date and time.'
+      });
+    }
+
+    if (scheduleDate.getTime() <= Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Scheduled date and time must be in the future.'
+      });
+    }
+
+    const email = await Email.findOne({
+      _id: id,
+      sender: req.user._id,
+      isScheduled: true,
+      scheduleStatus: { $in: ['pending', 'failed'] }
+    });
+
+    if (!email) {
+      return res.status(404).json({
+        success: false,
+        message: 'Pending scheduled email not found.'
+      });
+    }
+
+    email.scheduledAt = scheduleDate;
+    email.scheduleStatus = 'pending';
+    email.scheduleError = '';
+    await email.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Email rescheduled for ${scheduleDate.toLocaleString()}`,
+      email: {
+        id: email._id,
+        scheduledAt: email.scheduledAt,
+        scheduleStatus: email.scheduleStatus,
+        time: formatEmailTime(email.scheduledAt),
+        date: formatEmailDate(email.scheduledAt)
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to reschedule email'
     });
   }
 };

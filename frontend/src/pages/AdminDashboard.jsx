@@ -554,8 +554,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
     // Alerts the admin and increments unread count when a new email arrives
     const handleNewEmail = (emailData) => {
-      const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
-      if (audioPref !== "false") playWhatsAppNotificationSound();
+      if (emailData?.isSpam) return;
       setUnreadEmailCount((prev) => prev + 1);
       sendDesktopNotification(
         `New Email from ${emailData.sender || "Someone"}`,
@@ -583,8 +582,10 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
     // Plays a sound and shows a toast/desktop alert for new notifications
     const handleNewNotification = (notif) => {
-      const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
-      if (audioPref !== "false") playWhatsAppNotificationSound();
+      if (notif?.type !== "email") {
+        const audioPref = cookieStorage.getItem("mailchat_pref_audio_alerts");
+        if (audioPref !== "false") playWhatsAppNotificationSound();
+      }
       sendDesktopNotification(notif.title, {
         body: notif.message,
         tag: `notif-${notif.id || notif._id}`,
