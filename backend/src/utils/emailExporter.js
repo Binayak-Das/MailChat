@@ -258,9 +258,8 @@ export const buildEmailExportPayload = async (emails, format = 'zip', label = 'm
     };
   }
 
-  // Default: ZIP archive containing mails (.txt, .html, .eml) + binary attachments + manifest.json
+  // Default: ZIP archive containing mails (.txt, .html, .eml) + binary attachments
   const zip = new JSZip();
-  const manifest = [];
 
   emails.forEach((email, idx) => {
     const indexPrefix = String(idx + 1).padStart(3, '0');
@@ -275,7 +274,6 @@ export const buildEmailExportPayload = async (emails, format = 'zip', label = 'm
 
     const attachments = Array.isArray(email.attachments) ? email.attachments : [];
     const usedNames = new Map();
-    const exportedAtts = [];
 
     if (attachments.length > 0) {
       const attFolder = folder.folder('attachments');
@@ -286,39 +284,9 @@ export const buildEmailExportPayload = async (emails, format = 'zip', label = 'm
         const finalName = count === 0 ? baseName : `${count}_${baseName}`;
         const { buffer } = decodeBase64Attachment(att.data);
         attFolder.file(finalName, buffer);
-        exportedAtts.push({
-          name: finalName,
-          originalName: att.name,
-          type: att.type,
-          size: att.size
-        });
       }
     }
-
-    manifest.push({
-      id: email._id,
-      folder: folderName,
-      subject: email.subject || '',
-      from: `${email.senderName || ''} <${email.senderEmail || ''}>`,
-      to: `${email.recipientName || ''} <${email.recipientEmail || ''}>`,
-      date: formatIsoReadable(resolveEmailDate(email)),
-      category: email.category || 'Direct Mail',
-      attachments: exportedAtts
-    });
   });
-
-  zip.file(
-    'manifest.json',
-    JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        totalEmails: emails.length,
-        emails: manifest
-      },
-      null,
-      2
-    )
-  );
 
   const zipBuffer = await zip.generateAsync({
     type: 'nodebuffer',

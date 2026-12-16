@@ -230,17 +230,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   const [unreadEmailCount, setUnreadEmailCount] = useState(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
-  const [toast, setToast] = useState(null);
-  const toastTimeoutRef = useRef(null);
-
-  // Displays a temporary toast message in the admin dashboard
-  const showToast = useCallback((message, type = "info") => {
-    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    setToast({ message, type, id: Date.now() });
-    toastTimeoutRef.current = setTimeout(() => {
-      setToast(null);
-    }, 4500);
-  }, []);
+  const showToast = useCallback(() => {}, []);
 
   const [isDark, setIsDark] = useState(() => {
     return cookieStorage.getItem("mailchat_theme") === "dark";
@@ -2728,25 +2718,6 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
         </div>
       )}
 
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900/95 dark:bg-white/95 text-white dark:text-slate-900 shadow-2xl border border-slate-700 dark:border-slate-200 animate-in fade-in slide-in-from-top-4 max-w-sm backdrop-blur-md">
-          <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 font-bold shadow-xs">
-            <Bell className="w-4 h-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-bold leading-snug break-words">
-              {toast.message}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="p-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10 text-slate-400 dark:text-slate-600 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

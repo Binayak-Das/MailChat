@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Calendar, Clock, ChevronLeft, ChevronRight, X, CalendarClock } from 'lucide-react';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -24,6 +24,21 @@ const getNextMonday = (hour = 9) => {
   return d;
 };
 
+const getDefaultScheduleDate = (initialDate) => {
+  if (initialDate) {
+    const parsed = new Date(initialDate);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now()) {
+      return parsed;
+    }
+  }
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(0, 0, 0);
+  if (d.getTime() <= Date.now() + 15 * 60 * 1000) {
+    d.setHours(d.getHours() + 1);
+  }
+  return d;
+};
+
 export default function ScheduleCalendarModal({
   isOpen,
   initialDate = null,
@@ -33,26 +48,27 @@ export default function ScheduleCalendarModal({
   onConfirm,
   isSubmitting = false
 }) {
-  const defaultDate = useMemo(() => {
-    if (initialDate) {
-      const parsed = new Date(initialDate);
-      if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now()) {
-        return parsed;
-      }
-    }
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    d.setMinutes(0, 0, 0);
-    return d;
-  }, [initialDate]);
-
-  const [viewMonth, setViewMonth] = useState(
-    () => new Date(defaultDate.getFullYear(), defaultDate.getMonth(), 1)
+  const [viewMonth, setViewMonth] = useState(() => {
+    const d = getDefaultScheduleDate(initialDate);
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [selectedDateKey, setSelectedDateKey] = useState(() =>
+    toDateKey(getDefaultScheduleDate(initialDate))
   );
-  const [selectedDateKey, setSelectedDateKey] = useState(() => toDateKey(defaultDate));
-  const [timeValue, setTimeValue] = useState(
-    () => `${pad2(defaultDate.getHours())}:${pad2(defaultDate.getMinutes())}`
-  );
+  const [timeValue, setTimeValue] = useState(() => {
+    const d = getDefaultScheduleDate(initialDate);
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  });
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const d = getDefaultScheduleDate(initialDate);
+    setViewMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setSelectedDateKey(toDateKey(d));
+    setTimeValue(`${pad2(d.getHours())}:${pad2(d.getMinutes())}`);
+    setError('');
+  }, [isOpen, initialDate]);
 
   if (!isOpen) return null;
 
@@ -71,9 +87,11 @@ export default function ScheduleCalendarModal({
   }
 
   const combinedDate = (() => {
+    if (!selectedDateKey || !timeValue) return new Date(NaN);
     const [y, m, d] = selectedDateKey.split('-').map(Number);
-    const [hh, mm] = (timeValue || '09:00').split(':').map(Number);
-    return new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0);
+    const [hh, mm] = timeValue.split(':').map(Number);
+    if ([y, m, d, hh, mm].some((n) => Number.isNaN(n))) return new Date(NaN);
+    return new Date(y, m - 1, d, hh, mm, 0, 0);
   })();
 
   const applyPreset = (presetDate) => {
