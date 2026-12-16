@@ -31,7 +31,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   CalendarClock,
-  Clock
+  Clock,
+  Sparkles,
+  Archive,
+  Copy
 } from 'lucide-react';
 import {
   getEmails,
@@ -46,12 +49,58 @@ import {
   saveDraft,
   toggleSpamEmail,
   emptySpam,
-  rescheduleEmail
+  rescheduleEmail,
+  exportEmails,
+  summarizeEmailThread
 } from '../../services/api';
 
 // Strips Re:/Fwd: prefixes so replies and threads group together
 const normalizeSubject = (subj) => {
   return (subj || '').replace(/^(\s*(Re|Fwd|FW):\s*)+/i, '').trim();
+};
+
+// Resolves the canonical ISO timestamp for an email in priority order
+const getEmailTimestamp = (email) => {
+  if (!email) return null;
+  if (email.isScheduled && email.scheduledAt) return email.scheduledAt;
+  if (email.isDraft) return email.updatedAt || email.createdAt || email.displayDate;
+  return email.sentAt || email.createdAt || email.displayDate || email.updatedAt;
+};
+
+// Formats a timestamp for the compact email list in the user's local timezone
+const formatMailListTime = (email) => {
+  const raw = getEmailTimestamp(email);
+  if (!raw) return email?.time || '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return email?.time || '';
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  if (isToday) {
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  const isSameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString('en-US', isSameYear
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+// Formats a full local date + time string for thread headers and tooltips
+const formatMailFullDateTime = (email) => {
+  const raw = getEmailTimestamp(email);
+  if (!raw) return email?.date || email?.time || '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return email?.date || email?.time || '';
+  const now = new Date();
+  const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) {
+    return `Today, ${timeStr}`;
+  }
+  const dateStr = d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+  return `${dateStr}, ${timeStr}`;
 };
 
 const EMOJI_CATEGORIES = [
@@ -119,6 +168,12 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
   const [composeError, setComposeError] = useState('');
   const [recipientChecking, setRecipientChecking] = useState(false);
   const [recipientValid, setRecipientValid] = useState(null);
+
+  const [exportMenuOpen, setExportMenuOpen] = useState(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [summaryData, setSummaryData] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
   const [previewMedia, setPreviewMedia] = useState(null);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
@@ -308,6 +363,9 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
     setQuickReplyText('');
     setReplyAttachments([]);
     setReplyEmojiOpen(false);
+    setSummaryData(null);
+    setSummaryError('');
+    setExportMenuOpen(null);
 
     const cleanSubj = normalizeSubject(email.subject).toLowerCase();
     const localMatches = emails.filter((item) => {
@@ -317,7 +375,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
         (item.senderEmail === email.senderEmail && item.recipientEmail === email.recipientEmail) ||
         (item.senderEmail === email.recipientEmail && item.recipientEmail === email.senderEmail);
       return sameParticipants && itemSubj === cleanSubj;
-    }).sort((a, b) => new Date(a.createdAt || a.date) - new Date(b.createdAt || b.date));
+    }).sort((a, b) => new Date(getEmailTimestamp(a) || 0) - new Date(getEmailTimestamp(b) || 0));
 
     const initialThread = localMatches.length > 0 ? localMatches : [email];
     setThreadMessages(initialThread);
@@ -478,7 +536,7 @@ export default function MailModule({ user = {}, showToast = () => {}, onUnreadCo
 
     const fwdBody = `\n\n---------- Forwarded message ---------
 From: ${emailToForward.sender || emailToForward.senderEmail} <${emailToForward.senderEmail}>
-Date: ${emailToForward.date || emailToForward.time || 'Recently'}
+Date: ${formatMailFullDateTime(emailToForward) || 'Recently'}
 Subject: ${emailToForward.subject}
 To: ${emailToForward.recipient || emailToForward.recipientEmail || 'me'}
 
@@ -688,6 +746,77 @@ ${emailToForward.body || ''}`;
         showToast(err.message || 'Failed to update spam status');
         fetchEmailsData(false);
       }
+    }
+  };
+
+  // Exports selected emails, current folder, or active thread in ZIP (with attachments) or other formats
+  const handleExportEmails = async (format = 'zip', scope = 'folder') => {
+    if (!token || isExporting) return;
+    setExportMenuOpen(null);
+    setIsExporting(true);
+    try {
+      const payload = { format };
+      if (scope === 'thread' && selectedEmail) {
+        payload.emailIds = [selectedEmail.id];
+        payload.includeThread = true;
+      } else if (scope === 'selected' && selectedEmailIds.length > 0) {
+        payload.emailIds = selectedEmailIds;
+      } else {
+        payload.folder = mailFolder;
+      }
+
+      const { blob, filename } = await exportEmails(token, payload);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${filename}`);
+    } catch (err) {
+      showToast(err.message || 'Failed to export emails');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Generates an AI summary for the currently open email conversation
+  const handleSummarizeThread = async () => {
+    if (!token || !selectedEmail || summaryLoading) return;
+    setSummaryLoading(true);
+    setSummaryError('');
+    try {
+      const res = await summarizeEmailThread(token, selectedEmail.id);
+      setSummaryData(res.summary || null);
+    } catch (err) {
+      setSummaryError(err.message || 'Failed to summarize conversation');
+      showToast(err.message || 'Failed to summarize conversation');
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
+
+  // Copies the generated AI summary to clipboard
+  const handleCopySummary = async () => {
+    if (!summaryData) return;
+    const lines = [
+      `AI Summary: ${selectedEmail?.subject || 'Email Thread'}`,
+      '',
+      `Overview: ${summaryData.overview}`,
+      ...(summaryData.keyPoints?.length
+        ? ['', 'Key Points:', ...summaryData.keyPoints.map((p) => `- ${p}`)]
+        : []),
+      ...(summaryData.actionItems?.length
+        ? ['', 'Action Items:', ...summaryData.actionItems.map((a) => `- ${a}`)]
+        : [])
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('Summary copied to clipboard');
+    } catch {
+      showToast('Could not copy summary');
     }
   };
 
@@ -1478,6 +1607,18 @@ ${emailToForward.body || ''}`;
                   <span>Empty Spam Now</span>
                 </button>
               )}
+              {displayedEmails.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen('toolbar')}
+                  disabled={isExporting}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs disabled:opacity-60"
+                  title={selectedEmailIds.length > 0 ? 'Export selected emails' : `Export ${mailFolder} folder`}
+                >
+                  {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+                  <span>{selectedEmailIds.length > 0 ? `Export (${selectedEmailIds.length})` : 'Export'}</span>
+                </button>
+              )}
             </div>
 
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 select-none">
@@ -1774,8 +1915,11 @@ ${emailToForward.body || ''}`;
                               {email.category}
                             </span>
                           )}
-                          <span className={`text-xs whitespace-nowrap ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-500 dark:text-slate-400'}`}>
-                            {email.time}
+                          <span
+                            className={`text-xs whitespace-nowrap ${email.unread ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-500 dark:text-slate-400'}`}
+                            title={formatMailFullDateTime(email)}
+                          >
+                            {formatMailListTime(email)}
                           </span>
                         </>
                       )}
@@ -1825,6 +1969,36 @@ ${emailToForward.body || ''}`;
                         </span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={handleSummarizeThread}
+                      disabled={summaryLoading}
+                      className="px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800/70 flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors shrink-0 disabled:opacity-60"
+                      title="Generate AI summary of this conversation"
+                    >
+                      {summaryLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      )}
+                      <span className="hidden md:inline">{summaryLoading ? 'Summarizing...' : 'AI Summarize'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setExportMenuOpen('reader')}
+                      disabled={isExporting}
+                      className="px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors shrink-0 disabled:opacity-60"
+                      title="Export thread in ZIP (with attachments) or other formats"
+                    >
+                      {isExporting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                      ) : (
+                        <Archive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      )}
+                      <span className="hidden md:inline">Export</span>
+                    </button>
 
                     <button
                       onClick={() => handleForwardEmail(selectedEmail)}
@@ -1951,24 +2125,6 @@ ${emailToForward.body || ''}`;
                   {normalizeSubject(selectedEmail.subject)}
                 </h2>
 
-                {selectedEmail.folder === 'spam' && (
-                  <div className="mt-3 p-3 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-orange-800 dark:text-orange-300">
-                      <ShieldAlert className="w-4 h-4 shrink-0 text-orange-600" />
-                      <span>
-                        <strong>Spam Warning:</strong> {selectedEmail.spamReason || 'This message was marked as spam.'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSpam(selectedEmail.id, false)}
-                      className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 font-bold hover:bg-orange-100 cursor-pointer shrink-0"
-                    >
-                      Not Spam
-                    </button>
-                  </div>
-                )}
-
                 {(selectedEmail.folder === 'scheduled' || selectedEmail.isScheduled) && selectedEmail.scheduledAt && (
                   <div className="mt-3 p-3 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-violet-800 dark:text-violet-300">
@@ -1997,6 +2153,110 @@ ${emailToForward.body || ''}`;
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7 space-y-4">
+                {!summaryData && !summaryLoading && threadMessages.length >= 3 && (
+                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-indigo-800 dark:text-indigo-300">
+                      <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span>
+                        Lengthy conversation ({threadMessages.length} messages). Want a quick AI summary?
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSummarizeThread}
+                      className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer shrink-0 transition-colors"
+                    >
+                      Summarize Thread
+                    </button>
+                  </div>
+                )}
+
+                {summaryError && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
+                    <span>{summaryError}</span>
+                    <button type="button" onClick={() => setSummaryError('')} className="p-1 hover:opacity-70 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {summaryData && (
+                  <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-br from-indigo-50/80 via-white to-blue-50/60 dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                          <Sparkles className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <span>AI Conversation Summary</span>
+                            {summaryData.stats?.readingTimeSaved && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                                {summaryData.stats.readingTimeSaved}
+                              </span>
+                            )}
+                          </div>
+                          {summaryData.stats && (
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {summaryData.stats.messageCount} {summaryData.stats.messageCount === 1 ? 'message' : 'messages'} • {summaryData.stats.participantCount} {summaryData.stats.participantCount === 1 ? 'participant' : 'participants'}
+                              {summaryData.stats.attachmentCount > 0 ? ` • ${summaryData.stats.attachmentCount} attachment(s)` : ''}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCopySummary}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1 cursor-pointer"
+                          title="Copy summary"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSummaryData(null)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800 cursor-pointer"
+                          title="Dismiss summary"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                      {summaryData.overview}
+                    </p>
+
+                    {summaryData.keyPoints && summaryData.keyPoints.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                          Key Points
+                        </div>
+                        <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
+                          {summaryData.keyPoints.map((pt, i) => (
+                            <li key={i}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {summaryData.actionItems && summaryData.actionItems.length > 0 && (
+                      <div className="space-y-1 pt-1 border-t border-indigo-100 dark:border-indigo-900/50">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                          Action Items &amp; Open Questions
+                        </div>
+                        <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
+                          {summaryData.actionItems.map((act, i) => (
+                            <li key={i}>{act}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {threadMessages.map((msg, idx) => {
                   const isMe = msg.senderEmail?.toLowerCase() === (user.email || '').toLowerCase().trim();
                   const isCollapsed = Boolean(collapsedMsgIds[msg.id]);
@@ -2054,8 +2314,8 @@ ${emailToForward.body || ''}`;
                               {msg.attachments && msg.attachments.length > 0 && (
                                 <Paperclip className="w-3.5 h-3.5 text-blue-500 shrink-0" title={`${msg.attachments.length} attachment(s)`} />
                               )}
-                              <span className="text-xs text-slate-400 font-medium whitespace-nowrap">
-                                {msg.date || msg.time}
+                              <span className="text-xs text-slate-400 font-medium whitespace-nowrap" title={formatMailFullDateTime(msg)}>
+                                {formatMailFullDateTime(msg)}
                               </span>
                               <ChevronDown className="w-4 h-4 text-slate-400" />
                             </div>
@@ -2095,8 +2355,8 @@ ${emailToForward.body || ''}`;
                               </div>
 
                               <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 pl-11 sm:pl-0">
-                                <span className="text-[11px] sm:text-xs text-slate-400 font-medium whitespace-nowrap">
-                                  {msg.date || msg.time}
+                                <span className="text-[11px] sm:text-xs text-slate-400 font-medium whitespace-nowrap" title={formatMailFullDateTime(msg)}>
+                                  {formatMailFullDateTime(msg)}
                                 </span>
                                 <div className="flex items-center gap-1 shrink-0">
                                   <button
@@ -2673,6 +2933,91 @@ ${emailToForward.body || ''}`;
         onConfirm={handleConfirmReschedule}
         isSubmitting={isScheduling}
       />
+
+      {exportMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => setExportMenuOpen(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-950/40">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                  <Archive className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {exportMenuOpen === 'reader'
+                      ? 'Export Conversation'
+                      : selectedEmailIds.length > 0
+                        ? `Export ${selectedEmailIds.length} Selected Email(s)`
+                        : `Export ${mailFolder.charAt(0).toUpperCase() + mailFolder.slice(1)} Folder`}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Choose a format to download your emails
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 space-y-1.5">
+              {[
+                {
+                  fmt: 'zip',
+                  title: 'ZIP Archive (Emails + Attachments)',
+                  badge: 'Recommended'
+                },
+                {
+                  fmt: 'eml',
+                  title: 'EML Email File (.eml)'
+                }
+              ].map((opt) => {
+                const scope =
+                  exportMenuOpen === 'reader'
+                    ? 'thread'
+                    : selectedEmailIds.length > 0
+                      ? 'selected'
+                      : 'folder';
+                return (
+                  <button
+                    key={opt.fmt}
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => handleExportEmails(opt.fmt, scope)}
+                    className="w-full text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-60"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                          {opt.title}
+                        </span>
+                        {opt.badge && (
+                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
+                            {opt.badge}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                      .{opt.fmt}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

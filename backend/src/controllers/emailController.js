@@ -3,6 +3,8 @@ import Notification from '../models/Notification.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
 import { getUserByEmail, getUsersMap } from '../utils/userStore.js';
 import { detectSpam } from '../utils/spamDetector.js';
+import { buildEmailExportPayload } from '../utils/emailExporter.js';
+import { summarizeEmailConversation } from '../utils/emailSummarizer.js';
 
 // Format a date into a short HH:MM time string
 const formatEmailTime = (dateObj) => {
@@ -212,6 +214,10 @@ export const sendEmail = async (req, res) => {
           category: newEmail.category,
           time: formatEmailTime(scheduleDate),
           date: formatEmailDate(scheduleDate),
+          createdAt: newEmail.createdAt,
+          updatedAt: newEmail.updatedAt,
+          sentAt: null,
+          displayDate: scheduleDate,
           unread: false,
           starred: false,
           folder: 'scheduled',
@@ -275,8 +281,12 @@ export const sendEmail = async (req, res) => {
         snippet: newEmail.snippet,
         attachments: newEmail.attachments,
         category: newEmail.category,
-        time: formatEmailTime(newEmail.createdAt),
-        date: formatEmailDate(newEmail.createdAt),
+        time: formatEmailTime(newEmail.sentAt || newEmail.createdAt),
+        date: formatEmailDate(newEmail.sentAt || newEmail.createdAt),
+        createdAt: newEmail.createdAt,
+        updatedAt: newEmail.updatedAt,
+        sentAt: newEmail.sentAt || newEmail.createdAt,
+        displayDate: newEmail.sentAt || newEmail.createdAt,
         unread: !newEmail.isRead,
         starred: false,
         folder: 'sent',
@@ -415,6 +425,10 @@ export const getEmails = async (req, res) => {
         category: e.category || 'General',
         time: formatEmailTime(displayDate),
         date: formatEmailDate(displayDate),
+        createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
+        sentAt: e.sentAt || null,
+        displayDate,
         unread: (e.isDraft || e.isScheduled) ? false : (isSentByMe ? false : !e.isRead),
         starred: isStarred,
         folder: emailFolder,
@@ -498,11 +512,20 @@ export const getEmailThread = async (req, res) => {
     const threadUserIds = threadEmails.flatMap((e) => [e.sender?.toString(), e.recipient?.toString()]);
     const threadUsersMap = await getUsersMap(threadUserIds, req.firebaseToken);
 
-    const formatted = threadEmails.map((e, index) => {
+    const sortedThreadEmails = [...threadEmails].sort(
+      (a, b) => new Date(a.sentAt || a.createdAt) - new Date(b.sentAt || b.createdAt)
+    );
+
+    const formatted = sortedThreadEmails.map((e, index) => {
       const isSentByMe = e.sender.toString() === userId.toString();
       const isStarred = isSentByMe ? e.isStarredBySender : e.isStarredByRecipient;
       const senderUser = threadUsersMap.get(e.sender?.toString());
       const recipientUser = threadUsersMap.get(e.recipient?.toString());
+      const msgDisplayDate = e.isDraft
+        ? (e.updatedAt || e.createdAt)
+        : (e.isScheduled && e.scheduledAt)
+          ? e.scheduledAt
+          : (e.sentAt || e.createdAt);
 
       return {
         id: e._id,
@@ -510,7 +533,7 @@ export const getEmailThread = async (req, res) => {
         replyTo: e.replyTo || null,
         index: index + 1,
         isOriginal: index === 0,
-        isLatest: index === threadEmails.length - 1,
+        isLatest: index === sortedThreadEmails.length - 1,
         sender: e.senderName,
         senderEmail: e.senderEmail,
         senderAvatar: senderUser?.avatar || '',
@@ -522,9 +545,12 @@ export const getEmailThread = async (req, res) => {
         snippet: e.snippet,
         attachments: e.attachments || [],
         category: e.category || 'Direct Mail',
-        time: formatEmailTime(e.createdAt),
-        date: formatEmailDate(e.createdAt),
+        time: formatEmailTime(msgDisplayDate),
+        date: formatEmailDate(msgDisplayDate),
         createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
+        sentAt: e.sentAt || null,
+        displayDate: msgDisplayDate,
         unread: isSentByMe ? false : (unreadIds.some((uid) => uid.toString() === e._id.toString()) ? false : !e.isRead),
         starred: isStarred,
         isMe: isSentByMe,
@@ -912,6 +938,10 @@ export const saveDraft = async (req, res) => {
         category: draft.category || 'Direct Mail',
         time: formatEmailTime(displayDate),
         date: formatEmailDate(displayDate),
+        createdAt: draft.createdAt,
+        updatedAt: draft.updatedAt,
+        sentAt: null,
+        displayDate,
         unread: false,
         starred: draft.isStarredBySender || false,
         folder: 'drafts',
@@ -1064,13 +1094,217 @@ export const rescheduleEmail = async (req, res) => {
         scheduledAt: email.scheduledAt,
         scheduleStatus: email.scheduleStatus,
         time: formatEmailTime(email.scheduledAt),
-        date: formatEmailDate(email.scheduledAt)
+        date: formatEmailDate(email.scheduledAt),
+        displayDate: email.scheduledAt
       }
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
       message: error.message || 'Failed to reschedule email'
+    });
+  }
+};
+
+// Export selected emails, a thread, or a folder in ZIP (with attachments), JSON, CSV, HTML, or EML
+export const exportEmails = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { emailIds, folder = 'inbox', format = 'zip', includeThread = false } = req.body || {};
+
+    let emailsToExport = [];
+    let label = `mailchat-${folder || 'emails'}`;
+
+    if (Array.isArray(emailIds) && emailIds.length > 0) {
+      if (includeThread && emailIds.length === 1) {
+        const baseEmail = await Email.findById(emailIds[0]);
+        if (!baseEmail) {
+          return res.status(404).json({ success: false, message: 'Email not found.' });
+        }
+        const isParticipant =
+          baseEmail.sender.toString() === userId.toString() ||
+          baseEmail.recipient.toString() === userId.toString();
+        if (!isParticipant) {
+          return res.status(403).json({ success: false, message: 'Not authorized to export this email.' });
+        }
+
+        const targetThreadId = baseEmail.threadId || baseEmail._id;
+        const cleanSubject = normalizeSubject(baseEmail.subject);
+        const threadMatches = await Email.find({
+          isDraft: { $ne: true },
+          isScheduled: { $ne: true },
+          $or: [
+            { threadId: targetThreadId },
+            { _id: targetThreadId },
+            {
+              $or: [
+                { sender: baseEmail.sender, recipient: baseEmail.recipient },
+                { sender: baseEmail.recipient, recipient: baseEmail.sender }
+              ],
+              subject: {
+                $regex: new RegExp(`^(\\s*(Re|Fwd|FW):\\s*)*${escapeRegExp(cleanSubject)}$`, 'i')
+              }
+            }
+          ]
+        });
+        emailsToExport = (threadMatches.length > 0 ? threadMatches : [baseEmail]).sort(
+          (a, b) => new Date(a.sentAt || a.createdAt) - new Date(b.sentAt || b.createdAt)
+        );
+        label = baseEmail.subject || 'thread-export';
+      } else {
+        emailsToExport = await Email.find({
+          _id: { $in: emailIds },
+          $or: [
+            { sender: userId, deletedBySender: { $ne: true } },
+            { recipient: userId, permanentlyDeletedByRecipient: { $ne: true } }
+          ]
+        }).sort({ sentAt: -1, createdAt: -1 });
+        label = emailsToExport.length === 1 ? (emailsToExport[0].subject || 'email-export') : 'selected-emails';
+      }
+    } else {
+      const folderQueryMap = {
+        inbox: {
+          recipient: userId,
+          isDraft: { $ne: true },
+          isScheduled: { $ne: true },
+          deletedByRecipient: false,
+          permanentlyDeletedByRecipient: { $ne: true },
+          isSpamByRecipient: { $ne: true }
+        },
+        sent: {
+          sender: userId,
+          isDraft: { $ne: true },
+          isScheduled: { $ne: true },
+          deletedBySender: false,
+          scheduleStatus: { $ne: 'cancelled' }
+        },
+        drafts: {
+          sender: userId,
+          isDraft: true,
+          deletedBySender: false
+        },
+        scheduled: {
+          sender: userId,
+          isDraft: { $ne: true },
+          isScheduled: true,
+          scheduleStatus: { $in: ['pending', 'processing', 'failed'] },
+          deletedBySender: false
+        },
+        starred: {
+          $or: [
+            { recipient: userId, isDraft: { $ne: true }, isScheduled: { $ne: true }, isStarredByRecipient: true, deletedByRecipient: false, permanentlyDeletedByRecipient: { $ne: true }, isSpamByRecipient: { $ne: true } },
+            { sender: userId, isStarredBySender: true, deletedBySender: false }
+          ]
+        },
+        spam: {
+          recipient: userId,
+          isDraft: { $ne: true },
+          isScheduled: { $ne: true },
+          isSpamByRecipient: true,
+          deletedByRecipient: false,
+          permanentlyDeletedByRecipient: { $ne: true }
+        },
+        trash: {
+          recipient: userId,
+          isDraft: { $ne: true },
+          isScheduled: { $ne: true },
+          deletedByRecipient: true,
+          permanentlyDeletedByRecipient: { $ne: true }
+        }
+      };
+
+      const query = folderQueryMap[folder] || {
+        $or: [
+          { sender: userId, deletedBySender: { $ne: true } },
+          { recipient: userId, permanentlyDeletedByRecipient: { $ne: true } }
+        ]
+      };
+      emailsToExport = await Email.find(query).sort({ sentAt: -1, createdAt: -1 });
+    }
+
+    if (!emailsToExport || emailsToExport.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'No emails found to export.'
+      });
+    }
+
+    const exported = await buildEmailExportPayload(emailsToExport, format, label);
+    res.setHeader('Content-Type', exported.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.setHeader('X-Export-Filename', exported.filename);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Export-Filename');
+    return res.status(200).send(exported.data);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to export emails'
+    });
+  }
+};
+
+// Generate an AI summary of an email or email thread
+export const summarizeEmailThread = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user._id;
+
+    const baseEmail = await Email.findById(id);
+    if (!baseEmail) {
+      return res.status(404).json({
+        success: false,
+        message: 'Email not found.'
+      });
+    }
+
+    const isParticipant =
+      baseEmail.sender.toString() === userId.toString() ||
+      baseEmail.recipient.toString() === userId.toString();
+
+    if (!isParticipant) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to summarize this thread.'
+      });
+    }
+
+    const targetThreadId = baseEmail.threadId || baseEmail._id;
+    const cleanSubject = normalizeSubject(baseEmail.subject);
+
+    const threadEmails = await Email.find({
+      isDraft: { $ne: true },
+      isScheduled: { $ne: true },
+      $or: [
+        { threadId: targetThreadId },
+        { _id: targetThreadId },
+        {
+          $or: [
+            { sender: baseEmail.sender, recipient: baseEmail.recipient },
+            { sender: baseEmail.recipient, recipient: baseEmail.sender }
+          ],
+          subject: {
+            $regex: new RegExp(`^(\\s*(Re|Fwd|FW):\\s*)*${escapeRegExp(cleanSubject)}$`, 'i')
+          }
+        }
+      ]
+    });
+
+    const sortedThread = (threadEmails.length > 0 ? threadEmails : [baseEmail]).sort(
+      (a, b) => new Date(a.sentAt || a.createdAt) - new Date(b.sentAt || b.createdAt)
+    );
+
+    const summary = await summarizeEmailConversation(sortedThread, baseEmail.subject);
+
+    return res.status(200).json({
+      success: true,
+      threadId: targetThreadId,
+      subject: baseEmail.subject,
+      summary
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to summarize email thread'
     });
   }
 };

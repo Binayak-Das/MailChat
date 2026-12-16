@@ -379,6 +379,52 @@ export async function rescheduleEmail(token, emailId, scheduledAt) {
   return data;
 }
 
+// Exports selected emails, a thread, or a folder in zip/json/csv/html/eml format
+export async function exportEmails(token, { emailIds = [], folder = 'inbox', format = 'zip', includeThread = false } = {}) {
+  const response = await fetch(`${API_BASE_URL}/emails/export`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ emailIds, folder, format, includeThread })
+  });
+
+  if (!response.ok) {
+    let errMsg = 'Failed to export emails';
+    try {
+      const data = await response.json();
+      errMsg = data.message || errMsg;
+    } catch {
+      // ignore JSON parse error on non-JSON failure
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await response.blob();
+  const headerName = response.headers.get('X-Export-Filename');
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = headerName || (match && match[1]) || `mailchat-export.${format}`;
+  return { blob, filename };
+}
+
+// Generates an AI summary of an email conversation thread
+export async function summarizeEmailThread(token, emailId) {
+  const response = await fetch(`${API_BASE_URL}/emails/${emailId}/summarize`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to summarize email thread');
+  }
+  return data;
+}
+
 // Toggles the starred status of an email
 export async function toggleStarEmail(token, emailId) {
   const response = await fetch(`${API_BASE_URL}/emails/${emailId}/star`, {
