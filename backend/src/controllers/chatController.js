@@ -1,7 +1,8 @@
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
 import { createNotificationAndEmit } from '../utils/notificationHelper.js';
-import { getUserById, getAllUsers, hydrateChats } from '../utils/userStore.js';
+import { getUserById, getAllUsers, hydrateChats, hydrateMessages } from '../utils/userStore.js';
+import { buildChatExportZip } from '../utils/chatExporter.js';
 
 // Find an existing 1-on-1 chat with a user or create a new one
 export const accessChat = async (req, res) => {
@@ -484,6 +485,51 @@ export const removeFromGroup = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message || 'Error removing member from group'
+    });
+  }
+};
+
+// Export a chat conversation as a ZIP archive containing a .txt transcript and attachments folder
+export const exportChat = async (req, res) => {
+  try {
+    const { chatId } = req.params;
+
+    const chat = await Chat.findById(chatId);
+    if (!chat) {
+      return res.status(404).json({
+        success: false,
+        message: 'Chat not found'
+      });
+    }
+
+    const isMember = chat.users.some(
+      (u) => u.toString() === req.user._id.toString()
+    );
+    if (!isMember) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to export this chat'
+      });
+    }
+
+    const hydratedChat = await hydrateChats(chat, req.firebaseToken);
+    const rawMessages = await Message.find({ chat: chatId })
+      .populate({ path: 'replyTo' })
+      .sort({ createdAt: 1 })
+      .lean();
+    const hydratedMessages = await hydrateMessages(rawMessages, req.firebaseToken);
+
+    const exported = await buildChatExportZip(hydratedChat, hydratedMessages, req.user._id);
+
+    res.setHeader('Content-Type', exported.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.setHeader('X-Export-Filename', exported.filename);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Export-Filename');
+    return res.status(200).send(exported.data);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to export chat'
     });
   }
 };

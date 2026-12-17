@@ -40,6 +40,10 @@ import {
   ArrowLeft,
   Bot,
   Send,
+  BarChart3,
+  TrendingUp,
+  Server,
+  Paperclip,
 } from "lucide-react";
 import {
   getAllUsers,
@@ -221,6 +225,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
   const [activityData, setActivityData] = useState(null);
   const [loadingActivity, setLoadingActivity] = useState(false);
+  const [analyticsPeriod, setAnalyticsPeriod] = useState("daily");
 
   const [reports, setReports] = useState([]);
   const [loadingReports, setLoadingReports] = useState(false);
@@ -401,18 +406,20 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   }, [token]);
 
   // Fetches platform-wide activity statistics
-  const fetchActivity = useCallback(async () => {
+  const fetchActivity = useCallback(async (periodOverride) => {
     if (!token) return;
+    const targetPeriod =
+      typeof periodOverride === "string" ? periodOverride : analyticsPeriod;
     setLoadingActivity(true);
     try {
-      const res = await getPlatformActivity(token);
+      const res = await getPlatformActivity(token, targetPeriod);
       setActivityData(res);
     } catch (err) {
       console.error("Failed to load activity:", err);
     } finally {
       setLoadingActivity(false);
     }
-  }, [token]);
+  }, [token, analyticsPeriod]);
 
   // Fetches moderation reports filtered by status
   const fetchReportsData = useCallback(async () => {
@@ -1472,157 +1479,624 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
             </div>
           )}
 
-          {activeTab === "activity" && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                    Live Platform Activity
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Real-time statistics, communication metrics, and
-                    infrastructure health
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={fetchActivity}
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Refresh</span>
-                </button>
-              </div>
+          {activeTab === "activity" && (() => {
+            const stats = activityData?.stats || {};
+            const analytics = activityData?.analytics || {};
+            const periodStats = analytics.periodStats || {};
+            const timeline = analytics.timeline || [];
+            const insights = analytics.insights || {};
+            const directVsGroup = insights.directVsGroup || {};
+            const messageTypes = insights.messageTypes || {};
+            const emailBreakdown = insights.emailBreakdown || {};
+            const chatbotInfo = insights.chatbot || {};
+            const systemHealth = activityData?.systemHealth || {};
 
-              {loadingActivity && !activityData ? (
-                <div className="py-20 flex flex-col items-center justify-center text-slate-400">
-                  <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mb-2" />
-                  <span className="text-xs font-semibold">
-                    Gathering platform activity data...
-                  </span>
-                </div>
-              ) : activityData ? (
-                <>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Users
-                      </span>
-                      <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                        {activityData.stats?.totalUsers || 0}
-                      </div>
-                      <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-                        {activityData.stats?.activeUsers || 0} active
-                      </div>
-                    </div>
+            const periodLabels = {
+              daily: "Last 24 Hours",
+              weekly: "Last 7 Days",
+              monthly: "Last 30 Days",
+              yearly: "Last 12 Months",
+            };
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Online Sockets
-                      </span>
-                      <div className="text-2xl font-black text-emerald-600 mt-1 flex items-center gap-2">
-                        <Radio className="w-5 h-5 text-emerald-500 animate-pulse" />
-                        <span>{activityData.stats?.onlineUsersCount || 0}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        Connected users
-                      </div>
-                    </div>
+            const maxBucketValue = Math.max(
+              1,
+              ...timeline.map((t) => Math.max(t.messages || 0, t.emails || 0, t.meetings || 0))
+            );
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Chats
-                      </span>
-                      <div className="text-2xl font-black text-indigo-600 mt-1">
-                        {activityData.stats?.totalChats || 0}
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        {activityData.stats?.groupChats || 0} groups /{" "}
-                        {activityData.stats?.directChats || 0} direct
-                      </div>
-                    </div>
+            const totalPeriodMsgs =
+              (directVsGroup.directMessages || 0) + (directVsGroup.groupMessages || 0);
+            const directMsgPct =
+              totalPeriodMsgs > 0
+                ? Math.round(((directVsGroup.directMessages || 0) / totalPeriodMsgs) * 100)
+                : 0;
+            const groupMsgPct = totalPeriodMsgs > 0 ? 100 - directMsgPct : 0;
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Messages
-                      </span>
-                      <div className="text-2xl font-black text-blue-600 mt-1">
-                        {activityData.stats?.totalMessages || 0}
-                      </div>
-                      <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-                        +{activityData.stats?.messagesToday || 0} today
-                      </div>
-                    </div>
+            const formatUptime = (sec = 0) => {
+              const h = Math.floor(sec / 3600);
+              const m = Math.floor((sec % 3600) / 60);
+              return h > 0 ? `${h}h ${m}m` : `${m}m ${sec % 60}s`;
+            };
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Emails
-                      </span>
-                      <div className="text-2xl font-black text-purple-600 mt-1">
-                        {activityData.stats?.totalEmails || 0}
-                      </div>
-                      <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-                        +{activityData.stats?.emailsToday || 0} today
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-bold text-slate-500 uppercase">
-                        Reports
-                      </span>
-                      <div className="text-2xl font-black text-amber-600 mt-1">
-                        {activityData.stats?.totalReports || 0}
-                      </div>
-                      <div className="text-[11px] text-amber-600 font-semibold mt-1">
-                        {activityData.stats?.pendingReports || 0} pending review
-                      </div>
-                    </div>
+            return (
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <BarChart3 className="w-5 h-5 text-indigo-600" />
+                      <span>Admin Analytics & Platform Activity</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Application statistics, user activities, chat usage, and communication insights ({periodLabels[analyticsPeriod]})
+                    </p>
                   </div>
 
-                  <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs w-full">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
-                      Recently Registered Accounts
-                    </h3>
-                    <div className="space-y-2">
-                      {activityData.recentUsers?.map((u) => (
-                        <div
-                          key={u._id}
-                          className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between text-xs"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      {["daily", "weekly", "monthly", "yearly"].map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setAnalyticsPeriod(p)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold capitalize transition-colors cursor-pointer ${
+                            analyticsPeriod === p
+                              ? "bg-indigo-600 text-white shadow-xs"
+                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5">
-                            <UserAvatar
-                              src={u.avatar}
-                              name={u.name}
-                              fallback="U"
-                              className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 text-xs"
-                            />
-                            <div>
-                              <span className="font-bold text-slate-900 dark:text-white">
-                                {u.name}
-                              </span>{" "}
-                              <span className="text-slate-400 font-normal">
-                                ({u.email})
-                              </span>
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => fetchActivity(analyticsPeriod)}
+                      disabled={loadingActivity}
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingActivity ? "animate-spin" : ""}`} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingActivity && !activityData ? (
+                  <div className="py-20 flex flex-col items-center justify-center text-slate-400">
+                    <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mb-2" />
+                    <span className="text-xs font-semibold">
+                      Gathering platform analytics data...
+                    </span>
+                  </div>
+                ) : activityData ? (
+                  <>
+                    {/* Row 1: Core Application Statistics */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Users
+                        </span>
+                        <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                          {stats.totalUsers || 0}
+                        </div>
+                        <div className="text-[11px] text-emerald-600 font-semibold mt-1">
+                          {stats.activeUsers || 0} active · +{periodStats.newUsersCount || 0} new
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Online Sockets
+                        </span>
+                        <div className="text-2xl font-black text-emerald-600 mt-1 flex items-center gap-2">
+                          <Radio className="w-5 h-5 text-emerald-500 animate-pulse" />
+                          <span>{stats.onlineUsersCount || 0}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          {periodStats.activeCommunicatorsCount || 0} active in period
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Chats
+                        </span>
+                        <div className="text-2xl font-black text-indigo-600 mt-1">
+                          {stats.totalChats || 0}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          {stats.groupChats || 0} groups / {stats.directChats || 0} direct
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Messages
+                        </span>
+                        <div className="text-2xl font-black text-blue-600 mt-1">
+                          {stats.totalMessages || 0}
+                        </div>
+                        <div className="text-[11px] text-emerald-600 font-semibold mt-1">
+                          +{periodStats.messagesCount || 0} ({analyticsPeriod})
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Emails
+                        </span>
+                        <div className="text-2xl font-black text-purple-600 mt-1">
+                          {stats.totalEmails || 0}
+                        </div>
+                        <div className="text-[11px] text-emerald-600 font-semibold mt-1">
+                          +{periodStats.emailsCount || 0} ({analyticsPeriod})
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Meets & Reports
+                        </span>
+                        <div className="text-2xl font-black text-amber-600 mt-1">
+                          {stats.totalMeetings || 0}
+                        </div>
+                        <div className="text-[11px] text-amber-600 font-semibold mt-1">
+                          {stats.pendingReports || 0} pending reports
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Row 2: Communication Trends Timeline Chart */}
+                    <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <TrendingUp className="w-4 h-4 text-indigo-600" />
+                            <span>Communication Volume ({periodLabels[analyticsPeriod]})</span>
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            Messages, emails, and video meetings over time
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs font-semibold">
+                          <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block" />
+                            Messages ({periodStats.messagesCount || 0})
+                          </span>
+                          <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" />
+                            Emails ({periodStats.emailsCount || 0})
+                          </span>
+                          <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+                            Meetings ({periodStats.meetingsCount || 0})
+                          </span>
+                        </div>
+                      </div>
+
+                      {timeline.length === 0 ? (
+                        <div className="h-44 flex items-center justify-center text-xs text-slate-400">
+                          No timeline data available for this period.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto pb-1">
+                          <div className="relative min-w-[540px] pl-8">
+                            {/* Y-axis gridlines */}
+                            <div className="absolute inset-x-0 left-8 top-4 bottom-6 flex flex-col justify-between pointer-events-none">
+                              {[maxBucketValue, Math.ceil(maxBucketValue / 2), 0].map((tick, tIdx) => (
+                                <div key={tIdx} className="relative w-full border-b border-dashed border-slate-200/80 dark:border-slate-800/80">
+                                  <span className="absolute -left-8 -top-2 text-[10px] text-slate-400 tabular-nums w-6 text-right">
+                                    {tick}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="h-48 flex items-end gap-1.5 sm:gap-2 pt-4 border-b border-slate-200 dark:border-slate-800 relative z-10">
+                              {timeline.map((bucket, idx) => {
+                                const msgH = Math.round(((bucket.messages || 0) / maxBucketValue) * 100);
+                                const emailH = Math.round(((bucket.emails || 0) / maxBucketValue) * 100);
+                                const meetH = Math.round(((bucket.meetings || 0) / maxBucketValue) * 100);
+                                const showLabel =
+                                  timeline.length <= 14 ||
+                                  idx % (timeline.length > 24 ? 3 : 2) === 0 ||
+                                  idx === timeline.length - 1;
+
+                                return (
+                                  <div
+                                    key={`${bucket.label}-${idx}`}
+                                    className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                                  >
+                                    <div className="hidden group-hover:flex flex-col items-start absolute -top-2 z-20 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[10px] shadow-lg whitespace-nowrap pointer-events-none">
+                                      <span className="font-bold text-slate-200 mb-0.5">{bucket.fullLabel || bucket.label}</span>
+                                      <span>Messages: {bucket.messages || 0}</span>
+                                      <span>Emails: {bucket.emails || 0}</span>
+                                      <span>Meetings: {bucket.meetings || 0}</span>
+                                      <span>New Users: {bucket.newUsers || 0}</span>
+                                    </div>
+
+                                    <div className="w-full flex items-end justify-center gap-0.5 h-36 px-0.5">
+                                      <div
+                                        style={{ height: `${Math.max(bucket.messages ? 6 : 2, msgH)}%` }}
+                                        className="flex-1 max-w-[12px] rounded-t bg-blue-500/90 group-hover:bg-blue-500 transition-all"
+                                      />
+                                      <div
+                                        style={{ height: `${Math.max(bucket.emails ? 6 : 2, emailH)}%` }}
+                                        className="flex-1 max-w-[12px] rounded-t bg-purple-500/90 group-hover:bg-purple-500 transition-all"
+                                      />
+                                      <div
+                                        style={{ height: `${Math.max(bucket.meetings ? 6 : 2, meetH)}%` }}
+                                        className="flex-1 max-w-[12px] rounded-t bg-emerald-500/90 group-hover:bg-emerald-500 transition-all"
+                                      />
+                                    </div>
+
+                                    <span className="text-[10px] text-slate-400 mt-1.5 h-4 truncate max-w-full">
+                                      {showLabel ? bucket.label : ""}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold capitalize bg-slate-200 dark:bg-slate-700">
-                              {u.role}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Row 2.5: Distribution Donut Charts */}
+                    {(() => {
+                      const r = 38;
+                      const c = 2 * Math.PI * r;
+                      const chatSegments = [
+                        { label: "Direct Messages", value: directVsGroup.directMessages || 0, color: "#3b82f6" },
+                        { label: "Group Messages", value: directVsGroup.groupMessages || 0, color: "#a855f7" },
+                      ];
+                      const chatTotal = chatSegments.reduce((s, x) => s + x.value, 0);
+
+                      const emailSegments = [
+                        { label: "Sent", value: emailBreakdown.sent || 0, color: "#10b981" },
+                        { label: "Scheduled", value: emailBreakdown.scheduled || 0, color: "#3b82f6" },
+                        { label: "Drafts", value: emailBreakdown.drafts || 0, color: "#94a3b8" },
+                        { label: "Spam", value: emailBreakdown.spam || 0, color: "#f43f5e" },
+                      ];
+                      const emailTotal = emailSegments.reduce((s, x) => s + x.value, 0);
+
+                      const renderDonut = (segments, total, emptyLabel) => {
+                        if (total === 0) {
+                          return (
+                            <svg viewBox="0 0 100 100" className="w-28 h-28 shrink-0">
+                              <circle cx="50" cy="50" r={r} fill="none" stroke="currentColor" strokeWidth="12" className="text-slate-200 dark:text-slate-800" />
+                              <text x="50" y="53" textAnchor="middle" className="fill-slate-400 text-[10px] font-bold">
+                                {emptyLabel}
+                              </text>
+                            </svg>
+                          );
+                        }
+                        let offset = 0;
+                        return (
+                          <svg viewBox="0 0 100 100" className="w-28 h-28 shrink-0 -rotate-90">
+                            {segments.map((seg) => {
+                              const dash = (seg.value / total) * c;
+                              const el = (
+                                <circle
+                                  key={seg.label}
+                                  cx="50"
+                                  cy="50"
+                                  r={r}
+                                  fill="none"
+                                  stroke={seg.color}
+                                  strokeWidth="12"
+                                  strokeDasharray={`${dash} ${c - dash}`}
+                                  strokeDashoffset={-offset}
+                                />
+                              );
+                              offset += dash;
+                              return el;
+                            })}
+                            <text
+                              x="50"
+                              y="54"
+                              textAnchor="middle"
+                              transform="rotate(90 50 50)"
+                              className="fill-slate-900 dark:fill-white text-[14px] font-black"
+                            >
+                              {total}
+                            </text>
+                          </svg>
+                        );
+                      };
+
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-5">
+                            {renderDonut(chatSegments, chatTotal, "0 msgs")}
+                            <div className="flex-1 min-w-0 space-y-2">
+                              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                Chat Traffic Share ({analyticsPeriod})
+                              </h3>
+                              <div className="space-y-1.5 text-xs">
+                                {chatSegments.map((seg) => (
+                                  <div key={seg.label} className="flex items-center justify-between">
+                                    <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} />
+                                      {seg.label}
+                                    </span>
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                      {seg.value} ({chatTotal ? Math.round((seg.value / chatTotal) * 100) : 0}%)
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-5">
+                            {renderDonut(emailSegments, emailTotal, "0 mails")}
+                            <div className="flex-1 min-w-0 space-y-2">
+                              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                Email Distribution ({analyticsPeriod})
+                              </h3>
+                              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                                {emailSegments.map((seg) => (
+                                  <div key={seg.label} className="flex items-center justify-between">
+                                    <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} />
+                                      {seg.label}
+                                    </span>
+                                    <span className="font-bold text-slate-900 dark:text-white">{seg.value}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Row 3: Chat Usage, Communication Insights, and System Health */}
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                      {/* Chat Usage */}
+                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <MessageSquare className="w-4 h-4 text-blue-600" />
+                          <span>Chat Usage Breakdown</span>
+                        </h3>
+
+                        <div className="space-y-2">
+                          <div className="flex justify-between text-xs font-semibold">
+                            <span className="text-slate-600 dark:text-slate-300">
+                              Direct Messages ({directVsGroup.directMessages || 0})
                             </span>
-                            <span className="text-slate-400 text-[11px]">
-                              {u.createdAt
-                                ? new Date(u.createdAt).toLocaleDateString()
-                                : ""}
+                            <span className="text-blue-600">{directMsgPct}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-blue-600 rounded-full"
+                              style={{ width: `${directMsgPct}%` }}
+                            />
+                          </div>
+
+                          <div className="flex justify-between text-xs font-semibold pt-1">
+                            <span className="text-slate-600 dark:text-slate-300">
+                              Group Messages ({directVsGroup.groupMessages || 0})
+                            </span>
+                            <span className="text-purple-600">{groupMsgPct}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-purple-600 rounded-full"
+                              style={{ width: `${groupMsgPct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <div className="text-slate-400 text-[11px]">Text Only</div>
+                            <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                              {messageTypes.textOnly || 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <div className="text-slate-400 text-[11px] flex items-center gap-1">
+                              <Paperclip className="w-3 h-3" /> With Media
+                            </div>
+                            <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                              {messageTypes.withAttachments || 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <div className="text-slate-400 text-[11px]">Forwarded / Edited</div>
+                            <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                              {messageTypes.forwarded || 0} / {messageTypes.edited || 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <div className="text-slate-400 text-[11px]">New Chats Created</div>
+                            <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                              {periodStats.chatsCreated || 0}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Communication Insights */}
+                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Mail className="w-4 h-4 text-purple-600" />
+                          <span>Communication Insights</span>
+                        </h3>
+
+                        <div className="space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-slate-500">Peak Activity Window</span>
+                            <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                              {insights.peakActivityHour?.label || "N/A"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-slate-500">Avg Messages / Active Chat</span>
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {insights.avgMessagesPerActiveChat ?? 0}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-slate-500">Active Communicators</span>
+                            <span className="font-bold text-emerald-600">
+                              {periodStats.activeCommunicatorsCount || 0} users
                             </span>
                           </div>
                         </div>
-                      ))}
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="text-[11px] font-bold text-slate-400 uppercase mb-2">
+                            Email Breakdown ({analyticsPeriod})
+                          </div>
+                          <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                            <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30">
+                              <div className="font-black text-emerald-600">{emailBreakdown.sent || 0}</div>
+                              <div className="text-[10px] text-slate-500">Sent</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/30">
+                              <div className="font-black text-blue-600">{emailBreakdown.scheduled || 0}</div>
+                              <div className="text-[10px] text-slate-500">Sched</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">
+                              <div className="font-black text-slate-700 dark:text-slate-200">{emailBreakdown.drafts || 0}</div>
+                              <div className="text-[10px] text-slate-500">Drafts</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/30">
+                              <div className="font-black text-rose-600">{emailBreakdown.spam || 0}</div>
+                              <div className="text-[10px] text-slate-500">Spam</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* System Health & Chatbot */}
+                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Server className="w-4 h-4 text-emerald-600" />
+                          <span>Infrastructure & Support</span>
+                        </h3>
+
+                        <div className="space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/50">
+                            <span className="font-semibold text-emerald-800 dark:text-emerald-300">API Status</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase">
+                              {systemHealth.status || "operational"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-slate-500">Server Uptime</span>
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {formatUptime(systemHealth.uptimeSeconds || 0)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-slate-500">AI Support Queries</span>
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {chatbotInfo.solved || 0}/{chatbotInfo.total || 0} solved ({chatbotInfo.pending || 0} pending)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )}
+
+                    {/* Row 4: Top Active Users & Recently Registered Accounts */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs w-full">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
+                          Most Active Users ({periodLabels[analyticsPeriod]})
+                        </h3>
+                        {!insights.topActiveUsers || insights.topActiveUsers.length === 0 ? (
+                          <div className="py-8 text-center text-xs text-slate-400">
+                            No user communication activity recorded in this period.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {insights.topActiveUsers.map((u, idx) => (
+                              <div
+                                key={u._id}
+                                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-extrabold text-[10px] flex items-center justify-center shrink-0">
+                                    {idx + 1}
+                                  </span>
+                                  <UserAvatar
+                                    src={u.avatar}
+                                    name={u.name}
+                                    fallback="U"
+                                    className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 text-xs shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 dark:text-white truncate">
+                                      {u.name}
+                                    </div>
+                                    <div className="text-slate-400 text-[11px] truncate">
+                                      {u.email}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                                    {u.messageCount} msgs
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                                    {u.emailCount} mails
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs w-full">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
+                          Recently Registered Accounts
+                        </h3>
+                        <div className="space-y-2">
+                          {activityData.recentUsers?.map((u) => (
+                            <div
+                              key={u._id}
+                              className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between text-xs"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <UserAvatar
+                                  src={u.avatar}
+                                  name={u.name}
+                                  fallback="U"
+                                  className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 text-xs shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <span className="font-bold text-slate-900 dark:text-white">
+                                    {u.name}
+                                  </span>{" "}
+                                  <span className="text-slate-400 font-normal">
+                                    ({u.email})
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold capitalize bg-slate-200 dark:bg-slate-700">
+                                  {u.role}
+                                </span>
+                                <span className="text-slate-400 text-[11px]">
+                                  {u.createdAt
+                                    ? new Date(u.createdAt).toLocaleDateString()
+                                    : ""}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            );
+          })()}
 
           {activeTab === "reports" && (
             <div className="space-y-6">

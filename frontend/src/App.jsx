@@ -56,29 +56,80 @@ function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = cookieStorage.getItem('mailchat_token');
-    if (token) {
-      getCurrentUser(token)
-        .then((res) => {
-          if (res.user) {
+    let isMounted = true;
+
+    const verifySession = async () => {
+      try {
+        if (typeof auth.authStateReady === 'function') {
+          await auth.authStateReady();
+        }
+
+        let token = cookieStorage.getItem('mailchat_token');
+        const hasSavedUser = Boolean(cookieStorage.getItem('mailchat_user'));
+
+        // If Firebase has an active user, ensure we use a fresh ID token before verifying
+        if (auth.currentUser && (token || hasSavedUser)) {
+          try {
+            const freshToken = await auth.currentUser.getIdToken();
+            token = freshToken;
+            cookieStorage.setItem('mailchat_token', freshToken);
+          } catch {
+            // Fall back to existing stored token
+          }
+        }
+
+        if (!token) {
+          if (isMounted) setLoading(false);
+          return;
+        }
+
+        try {
+          const res = await getCurrentUser(token);
+          if (isMounted && res?.user) {
             setCurrentUser(res.user);
             cookieStorage.setItem('mailchat_user', JSON.stringify(res.user));
           }
-        })
-        .catch(() => {
-          cookieStorage.removeItem('mailchat_token');
-          cookieStorage.removeItem('mailchat_user');
-          setCurrentUser(null);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
-    }
+        } catch (err) {
+          const isAuthRejection = err?.status === 401 || err?.status === 403;
+
+          // On 401, retry once with a force-refreshed Firebase ID token if signed in
+          if (err?.status === 401 && auth.currentUser) {
+            try {
+              const forcedToken = await auth.currentUser.getIdToken(true);
+              cookieStorage.setItem('mailchat_token', forcedToken);
+              const retryRes = await getCurrentUser(forcedToken);
+              if (isMounted && retryRes?.user) {
+                setCurrentUser(retryRes.user);
+                cookieStorage.setItem('mailchat_user', JSON.stringify(retryRes.user));
+                return;
+              }
+            } catch (retryErr) {
+              const retryRejected = retryErr?.status === 401 || retryErr?.status === 403;
+              if (retryRejected && isMounted) {
+                cookieStorage.removeItem('mailchat_token');
+                cookieStorage.removeItem('mailchat_user');
+                setCurrentUser(null);
+              }
+              return;
+            }
+          }
+
+          // Only clear session on explicit 401/403; preserve session during deploy/network/5xx blips
+          if (isAuthRejection && isMounted) {
+            cookieStorage.removeItem('mailchat_token');
+            cookieStorage.removeItem('mailchat_user');
+            setCurrentUser(null);
+          }
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    verifySession();
 
     const unsubscribe = onIdTokenChanged(auth, async (fbUser) => {
-      if (fbUser && cookieStorage.getItem('mailchat_token')) {
+      if (fbUser && (cookieStorage.getItem('mailchat_token') || cookieStorage.getItem('mailchat_user'))) {
         try {
           const freshToken = await fbUser.getIdToken();
           cookieStorage.setItem('mailchat_token', freshToken);
@@ -88,7 +139,10 @@ function App() {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, []);
 
   // Saves the logged-in user and token, then redirects to the right page

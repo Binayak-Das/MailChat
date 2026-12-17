@@ -2,6 +2,8 @@ import Email from '../models/Email.js';
 import Message from '../models/Message.js';
 import Chat from '../models/Chat.js';
 import Report from '../models/Report.js';
+import Meeting from '../models/Meeting.js';
+import ChatbotQuery from '../models/ChatbotQuery.js';
 import {
   getAllUsers,
   getUserById,
@@ -12,9 +14,122 @@ import {
   formatUser
 } from '../utils/userStore.js';
 
-// Return platform-wide user, email, chat, report, and health stats for admins
+const buildAnalyticsBuckets = (period) => {
+  const now = new Date();
+  const buckets = [];
+
+  if (period === 'daily') {
+    const start = new Date(now);
+    start.setMinutes(0, 0, 0);
+    start.setHours(start.getHours() - 23);
+
+    for (let i = 0; i < 24; i++) {
+      const bStart = new Date(start.getTime() + i * 3600 * 1000);
+      const bEnd = new Date(bStart.getTime() + 3600 * 1000);
+      const hh = String(bStart.getHours()).padStart(2, '0');
+      buckets.push({
+        start: bStart,
+        end: bEnd,
+        label: `${hh}:00`,
+        fullLabel: bStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        messages: 0,
+        emails: 0,
+        meetings: 0,
+        newUsers: 0
+      });
+    }
+    return { startDate: start, buckets };
+  }
+
+  if (period === 'weekly') {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 6);
+
+    for (let i = 0; i < 7; i++) {
+      const bStart = new Date(start);
+      bStart.setDate(start.getDate() + i);
+      const bEnd = new Date(bStart);
+      bEnd.setDate(bStart.getDate() + 1);
+      buckets.push({
+        start: bStart,
+        end: bEnd,
+        label: bStart.toLocaleDateString([], { weekday: 'short' }),
+        fullLabel: bStart.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+        messages: 0,
+        emails: 0,
+        meetings: 0,
+        newUsers: 0
+      });
+    }
+    return { startDate: start, buckets };
+  }
+
+  if (period === 'monthly') {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 29);
+
+    for (let i = 0; i < 30; i++) {
+      const bStart = new Date(start);
+      bStart.setDate(start.getDate() + i);
+      const bEnd = new Date(bStart);
+      bEnd.setDate(bStart.getDate() + 1);
+      buckets.push({
+        start: bStart,
+        end: bEnd,
+        label: bStart.toLocaleDateString([], { month: 'short', day: 'numeric' }),
+        fullLabel: bStart.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+        messages: 0,
+        emails: 0,
+        meetings: 0,
+        newUsers: 0
+      });
+    }
+    return { startDate: start, buckets };
+  }
+
+  // yearly: 12 monthly buckets
+  const start = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
+  for (let i = 0; i < 12; i++) {
+    const bStart = new Date(start.getFullYear(), start.getMonth() + i, 1, 0, 0, 0, 0);
+    const bEnd = new Date(start.getFullYear(), start.getMonth() + i + 1, 1, 0, 0, 0, 0);
+    buckets.push({
+      start: bStart,
+      end: bEnd,
+      label: bStart.toLocaleDateString([], { month: 'short' }),
+      fullLabel: bStart.toLocaleDateString([], { month: 'long', year: 'numeric' }),
+      messages: 0,
+      emails: 0,
+      meetings: 0,
+      newUsers: 0
+    });
+  }
+  return { startDate: start, buckets };
+};
+
+const incrementBucket = (buckets, dateVal, field) => {
+  if (!dateVal) return;
+  const ts = new Date(dateVal).getTime();
+  if (Number.isNaN(ts)) return;
+  for (const b of buckets) {
+    if (ts >= b.start.getTime() && ts < b.end.getTime()) {
+      b[field] += 1;
+      return;
+    }
+  }
+};
+
+// Return platform-wide user, email, chat, report, analytics, and health stats for admins
 export const getPlatformActivity = async (req, res) => {
   try {
+    const rawPeriod = String(req.query.period || 'daily').toLowerCase();
+    const period = ['daily', 'weekly', 'monthly', 'yearly'].includes(rawPeriod)
+      ? rawPeriod
+      : 'daily';
+
+    const { startDate, buckets } = buildAnalyticsBuckets(period);
+
     const allUsers = await getAllUsers(req.firebaseToken);
     const totalUsers = allUsers.length;
     const activeUsers = allUsers.filter(
@@ -27,21 +142,169 @@ export const getPlatformActivity = async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const totalEmails = await Email.countDocuments();
-    const emailsToday = await Email.countDocuments({ createdAt: { $gte: today } });
+    const [
+      totalEmails,
+      emailsToday,
+      totalMessages,
+      messagesToday,
+      totalChats,
+      groupChats,
+      totalReports,
+      pendingReports,
+      totalMeetings,
+      periodMessages,
+      periodEmails,
+      periodChats,
+      periodMeetings,
+      periodReportsCount,
+      groupChatDocs,
+      chatbotAgg
+    ] = await Promise.all([
+      Email.countDocuments(),
+      Email.countDocuments({ createdAt: { $gte: today } }),
+      Message.countDocuments(),
+      Message.countDocuments({ createdAt: { $gte: today } }),
+      Chat.countDocuments(),
+      Chat.countDocuments({ isGroupChat: true }),
+      Report.countDocuments(),
+      Report.countDocuments({ status: 'pending' }),
+      Meeting.countDocuments(),
+      Message.find({ createdAt: { $gte: startDate } })
+        .select('sender chat createdAt isDeleted isEdited isForwarded attachments.name')
+        .lean(),
+      Email.find({ createdAt: { $gte: startDate } })
+        .select('sender createdAt isDraft isScheduled isSpam')
+        .lean(),
+      Chat.find({ createdAt: { $gte: startDate } })
+        .select('isGroupChat createdAt')
+        .lean(),
+      Meeting.find({ createdAt: { $gte: startDate } })
+        .select('hostId createdAt')
+        .lean(),
+      Report.countDocuments({ createdAt: { $gte: startDate } }),
+      Chat.find({ isGroupChat: true }).select('_id').lean(),
+      ChatbotQuery.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }])
+    ]);
 
-    const totalMessages = await Message.countDocuments();
-    const messagesToday = await Message.countDocuments({ createdAt: { $gte: today } });
-
-    const totalChats = await Chat.countDocuments();
-    const groupChats = await Chat.countDocuments({ isGroupChat: true });
     const directChats = totalChats - groupChats;
-
-    const totalReports = await Report.countDocuments();
-    const pendingReports = await Report.countDocuments({ status: 'pending' });
+    const groupChatIdSet = new Set(groupChatDocs.map((c) => c._id.toString()));
 
     const onlineMap = req.app.get('onlineUsers');
     const onlineUsersCount = onlineMap ? onlineMap.size : 0;
+
+    // Build user lookup map for analytics
+    const allUsersById = new Map();
+    let newUsersCount = 0;
+    for (const u of allUsers) {
+      const uid = (u._id || u.id)?.toString();
+      if (uid) allUsersById.set(uid, u);
+      if (u.createdAt && new Date(u.createdAt) >= startDate) {
+        newUsersCount += 1;
+        incrementBucket(buckets, u.createdAt, 'newUsers');
+      }
+    }
+
+    const activeCommunicators = new Set();
+    const userActivityMap = new Map(); // uid -> { messages: 0, emails: 0 }
+    const activeChatIds = new Set();
+    const hourlyCounts = new Array(24).fill(0);
+
+    let directMessages = 0;
+    let groupMessages = 0;
+    let textOnly = 0;
+    let withAttachments = 0;
+    let editedMessages = 0;
+    let forwardedMessages = 0;
+    let deletedMessages = 0;
+
+    for (const m of periodMessages) {
+      incrementBucket(buckets, m.createdAt, 'messages');
+      if (m.createdAt) {
+        hourlyCounts[new Date(m.createdAt).getHours()] += 1;
+      }
+      if (m.chat) {
+        const cid = m.chat.toString();
+        activeChatIds.add(cid);
+        if (groupChatIdSet.has(cid)) groupMessages += 1;
+        else directMessages += 1;
+      }
+      if (m.sender) {
+        const sid = m.sender.toString();
+        activeCommunicators.add(sid);
+        const entry = userActivityMap.get(sid) || { messages: 0, emails: 0 };
+        entry.messages += 1;
+        userActivityMap.set(sid, entry);
+      }
+      if (m.isDeleted) {
+        deletedMessages += 1;
+      } else {
+        if (Array.isArray(m.attachments) && m.attachments.length > 0) withAttachments += 1;
+        else textOnly += 1;
+        if (m.isEdited) editedMessages += 1;
+        if (m.isForwarded) forwardedMessages += 1;
+      }
+    }
+
+    let sentEmails = 0;
+    let draftEmails = 0;
+    let scheduledEmails = 0;
+    let spamEmails = 0;
+
+    for (const e of periodEmails) {
+      incrementBucket(buckets, e.createdAt, 'emails');
+      if (e.createdAt) {
+        hourlyCounts[new Date(e.createdAt).getHours()] += 1;
+      }
+      if (e.sender) {
+        const sid = e.sender.toString();
+        activeCommunicators.add(sid);
+        const entry = userActivityMap.get(sid) || { messages: 0, emails: 0 };
+        entry.emails += 1;
+        userActivityMap.set(sid, entry);
+      }
+      if (e.isSpam) spamEmails += 1;
+      else if (e.isDraft) draftEmails += 1;
+      else if (e.isScheduled) scheduledEmails += 1;
+      else sentEmails += 1;
+    }
+
+    for (const mt of periodMeetings) {
+      incrementBucket(buckets, mt.createdAt, 'meetings');
+    }
+
+    let peakHour = 0;
+    let peakCount = 0;
+    hourlyCounts.forEach((c, h) => {
+      if (c > peakCount) {
+        peakCount = c;
+        peakHour = h;
+      }
+    });
+    const peakHourLabel = `${String(peakHour).padStart(2, '0')}:00 - ${String((peakHour + 1) % 24).padStart(2, '0')}:00`;
+
+    const topActiveUsers = Array.from(userActivityMap.entries())
+      .map(([uid, counts]) => {
+        const u = allUsersById.get(uid);
+        return {
+          _id: uid,
+          name: u?.name || 'Unknown User',
+          email: u?.email || '',
+          avatar: u?.avatar || '',
+          role: u?.role || 'user',
+          messageCount: counts.messages,
+          emailCount: counts.emails,
+          totalActivity: counts.messages + counts.emails
+        };
+      })
+      .sort((a, b) => b.totalActivity - a.totalActivity)
+      .slice(0, 5);
+
+    const chatbotSummary = { total: 0, solved: 0, pending: 0 };
+    for (const row of chatbotAgg) {
+      if (row._id === 'solved') chatbotSummary.solved = row.count;
+      else if (row._id === 'pending') chatbotSummary.pending = row.count;
+      chatbotSummary.total += row.count;
+    }
 
     const recentUsers = allUsers.slice(0, 8).map((u) =>
       pickUserFields(u, ['name', 'email', 'role', 'status', 'createdAt', 'avatar'])
@@ -95,7 +358,62 @@ export const getPlatformActivity = async (req, res) => {
         directChats,
         totalReports,
         pendingReports,
+        totalMeetings,
         onlineUsersCount
+      },
+      analytics: {
+        period,
+        startDate: startDate.toISOString(),
+        periodStats: {
+          messagesCount: periodMessages.length,
+          emailsCount: periodEmails.length,
+          chatsCreated: periodChats.length,
+          meetingsCount: periodMeetings.length,
+          newUsersCount,
+          activeCommunicatorsCount: activeCommunicators.size,
+          attachmentsMessagesCount: withAttachments,
+          reportsCount: periodReportsCount
+        },
+        timeline: buckets.map(({ label, fullLabel, messages, emails, meetings, newUsers }) => ({
+          label,
+          fullLabel,
+          messages,
+          emails,
+          meetings,
+          newUsers
+        })),
+        insights: {
+          directVsGroup: {
+            directChats,
+            groupChats,
+            directMessages,
+            groupMessages
+          },
+          messageTypes: {
+            textOnly,
+            withAttachments,
+            edited: editedMessages,
+            forwarded: forwardedMessages,
+            deleted: deletedMessages
+          },
+          emailBreakdown: {
+            sent: sentEmails,
+            drafts: draftEmails,
+            scheduled: scheduledEmails,
+            spam: spamEmails
+          },
+          peakActivityHour: {
+            hour: peakHour,
+            count: peakCount,
+            label: peakCount > 0 ? peakHourLabel : 'No activity yet'
+          },
+          avgMessagesPerActiveChat:
+            activeChatIds.size > 0
+              ? Number((periodMessages.length / activeChatIds.size).toFixed(1))
+              : 0,
+          topActiveUsers,
+          chatbot: chatbotSummary
+        }
       },
       systemHealth,
       recentUsers,

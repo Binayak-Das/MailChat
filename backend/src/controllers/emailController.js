@@ -1117,7 +1117,7 @@ export const exportEmails = async (req, res) => {
 
     if (Array.isArray(emailIds) && emailIds.length > 0) {
       if (includeThread && emailIds.length === 1) {
-        const baseEmail = await Email.findById(emailIds[0]);
+        const baseEmail = await Email.findById(emailIds[0]).lean();
         if (!baseEmail) {
           return res.status(404).json({ success: false, message: 'Email not found.' });
         }
@@ -1146,7 +1146,7 @@ export const exportEmails = async (req, res) => {
               }
             }
           ]
-        });
+        }).select('subject senderName senderEmail recipientName recipientEmail category body sentAt createdAt updatedAt scheduledAt isDraft isScheduled threadId attachments').lean();
         emailsToExport = (threadMatches.length > 0 ? threadMatches : [baseEmail]).sort(
           (a, b) => new Date(a.sentAt || a.createdAt) - new Date(b.sentAt || b.createdAt)
         );
@@ -1158,7 +1158,7 @@ export const exportEmails = async (req, res) => {
             { sender: userId, deletedBySender: { $ne: true } },
             { recipient: userId, permanentlyDeletedByRecipient: { $ne: true } }
           ]
-        }).sort({ sentAt: -1, createdAt: -1 });
+        }).select('subject senderName senderEmail recipientName recipientEmail category body sentAt createdAt updatedAt scheduledAt isDraft isScheduled threadId attachments').sort({ sentAt: -1, createdAt: -1 }).lean();
         label = emailsToExport.length === 1 ? (emailsToExport[0].subject || 'email-export') : 'selected-emails';
       }
     } else {
@@ -1219,7 +1219,7 @@ export const exportEmails = async (req, res) => {
           { recipient: userId, permanentlyDeletedByRecipient: { $ne: true } }
         ]
       };
-      emailsToExport = await Email.find(query).sort({ sentAt: -1, createdAt: -1 });
+      emailsToExport = await Email.find(query).select('subject senderName senderEmail recipientName recipientEmail category body sentAt createdAt updatedAt scheduledAt isDraft isScheduled threadId attachments').sort({ sentAt: -1, createdAt: -1 }).lean();
     }
 
     if (!emailsToExport || emailsToExport.length === 0) {

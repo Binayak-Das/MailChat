@@ -74,9 +74,17 @@ export async function getCurrentUser(token) {
     }
   });
 
-  const data = await response.json();
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
   if (!response.ok) {
-    throw new Error(data.message || 'Failed to fetch user');
+    const err = new Error(data?.message || `Failed to fetch user (${response.status})`);
+    err.status = response.status;
+    throw err;
   }
   return data;
 }
@@ -644,6 +652,34 @@ export async function removeMemberFromGroup(token, { chatId, userId }) {
   return data;
 }
 
+// Exports a chat conversation as a ZIP archive containing messages (.txt) and attachments folder
+export async function exportChat(token, chatId) {
+  const response = await fetch(`${API_BASE_URL}/chat/${encodeURIComponent(chatId)}/export`, {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  if (!response.ok) {
+    let errMsg = 'Failed to export chat';
+    try {
+      const data = await response.json();
+      errMsg = data.message || errMsg;
+    } catch {
+      // ignore non-JSON errors
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await response.blob();
+  const headerName = response.headers.get('X-Export-Filename');
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = headerName || (match && match[1]) || 'chat-export.zip';
+  return { blob, filename };
+}
+
 // Fetches all messages in a chat conversation
 export async function fetchMessages(token, chatId) {
   const response = await fetch(`${API_BASE_URL}/messages/${chatId}`, {
@@ -957,8 +993,8 @@ export async function updateReport(token, reportId, data) {
 }
 
 // Fetches platform-wide activity statistics for the admin dashboard
-export async function getPlatformActivity(token) {
-  const response = await fetch(`${API_BASE_URL}/admin/activity`, {
+export async function getPlatformActivity(token, period = 'daily') {
+  const response = await fetch(`${API_BASE_URL}/admin/activity?period=${encodeURIComponent(period)}`, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${token}`

@@ -1,4 +1,22 @@
+import crypto from 'crypto';
 import JSZip from 'jszip';
+
+const COMPRESSED_EXT_RE = /\.(jpe?g|png|webp|gif|avif|mp4|mov|webm|mkv|mp3|wav|ogg|aac|m4a|pdf|zip|gz|7z|rar|docx|xlsx|pptx)$/i;
+
+const isAlreadyCompressed = (mimeType = '', filename = '') => {
+  const mime = String(mimeType).toLowerCase();
+  if (
+    (mime.startsWith('image/') && !mime.includes('svg')) ||
+    mime.startsWith('video/') ||
+    mime.startsWith('audio/') ||
+    mime === 'application/pdf' ||
+    mime === 'application/zip' ||
+    mime === 'application/gzip'
+  ) {
+    return true;
+  }
+  return COMPRESSED_EXT_RE.test(String(filename));
+};
 
 const sanitizeFilename = (name, fallback = 'item') => {
   const cleaned = String(name || fallback)
@@ -32,7 +50,7 @@ const decodeBase64Attachment = (dataStr = '') => {
     ? raw.slice(commaIdx + 1)
     : raw;
   return {
-    base64: base64Part.replace(/\s+/g, ''),
+    base64: base64Part,
     buffer: Buffer.from(base64Part, 'base64')
   };
 };
@@ -108,14 +126,21 @@ const buildReadableTxt = (email) => {
   return lines.join('\n');
 };
 
-const buildEmailHtmlSection = (email) => {
+const buildEmailHtmlSection = (email, attachmentLinks = null) => {
   const attachments = Array.isArray(email.attachments) ? email.attachments : [];
   const attHtml = attachments.length
     ? `<div class="attachments"><strong>Attachments (${attachments.length}):</strong><ul>${attachments
-        .map((a) => {
-          const isImg = (a.type || '').startsWith('image/') && a.data;
-          return `<li>${escapeHtml(a.name)} (${escapeHtml(a.type || 'file')})${
-            isImg ? `<br/><img src="${a.data}" alt="${escapeHtml(a.name)}" style="max-width:360px;max-height:240px;margin-top:6px;border-radius:8px;border:1px solid #e2e8f0;"/>` : ''
+        .map((a, idx) => {
+          const isImg = (a.type || '').startsWith('image/');
+          const linkedPath = Array.isArray(attachmentLinks) ? attachmentLinks[idx] : null;
+          const imgSrc = linkedPath || a.data;
+          const label = linkedPath
+            ? `<a href="${escapeHtml(linkedPath)}">${escapeHtml(a.name)}</a>`
+            : escapeHtml(a.name);
+          return `<li>${label} (${escapeHtml(a.type || 'file')})${
+            isImg && imgSrc
+              ? `<br/><img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(a.name)}" style="max-width:360px;max-height:240px;margin-top:6px;border-radius:8px;border:1px solid #e2e8f0;"/>`
+              : ''
           }</li>`;
         })
         .join('')}</ul></div>`
@@ -258,8 +283,11 @@ export const buildEmailExportPayload = async (emails, format = 'zip', label = 'm
     };
   }
 
-  // Default: ZIP archive containing mails (.txt, .html, .eml) + binary attachments
+  // Default: ZIP archive containing mails (.txt, .html) + deduplicated attachments folder
   const zip = new JSZip();
+  const rootAttFolder = zip.folder('attachments');
+  const usedNames = new Map();
+  const hashToFilename = new Map();
 
   emails.forEach((email, idx) => {
     const indexPrefix = String(idx + 1).padStart(3, '0');
@@ -268,30 +296,54 @@ export const buildEmailExportPayload = async (emails, format = 'zip', label = 'm
     const folderName = `emails/${indexPrefix}_${subjSlug}_${shortId}`;
     const folder = zip.folder(folderName);
 
-    folder.file('message.txt', buildReadableTxt(email));
-    folder.file('message.html', wrapHtmlDocument(email.subject || 'Email', buildEmailHtmlSection(email)));
-    folder.file('message.eml', buildEmlContent(email));
-
     const attachments = Array.isArray(email.attachments) ? email.attachments : [];
-    const usedNames = new Map();
+    const attachmentLinks = [];
 
     if (attachments.length > 0) {
-      const attFolder = folder.folder('attachments');
       for (const att of attachments) {
-        const baseName = sanitizeFilename(att.name, 'attachment');
-        const count = usedNames.get(baseName) || 0;
-        usedNames.set(baseName, count + 1);
-        const finalName = count === 0 ? baseName : `${count}_${baseName}`;
+        if (!att || !att.data) {
+          attachmentLinks.push('');
+          continue;
+        }
         const { buffer } = decodeBase64Attachment(att.data);
-        attFolder.file(finalName, buffer);
+        const hash = crypto.createHash('sha1').update(buffer).digest('hex');
+
+        let finalName = hashToFilename.get(hash);
+        if (!finalName) {
+          const baseName = sanitizeFilename(att.name, 'attachment');
+          const count = usedNames.get(baseName) || 0;
+          usedNames.set(baseName, count + 1);
+          finalName = count === 0 ? baseName : `${count}_${baseName}`;
+          hashToFilename.set(hash, finalName);
+
+          const skipCompression = isAlreadyCompressed(att.type, finalName);
+          rootAttFolder.file(finalName, buffer, {
+            compression: skipCompression ? 'STORE' : 'DEFLATE',
+            ...(skipCompression ? {} : { compressionOptions: { level: 1 } })
+          });
+        }
+
+        attachmentLinks.push(`../../attachments/${finalName}`);
       }
     }
+
+    folder.file('message.txt', buildReadableTxt(email), {
+      compression: 'DEFLATE',
+      compressionOptions: { level: 1 }
+    });
+    folder.file(
+      'message.html',
+      wrapHtmlDocument(email.subject || 'Email', buildEmailHtmlSection(email, attachmentLinks)),
+      {
+        compression: 'DEFLATE',
+        compressionOptions: { level: 1 }
+      }
+    );
   });
 
   const zipBuffer = await zip.generateAsync({
     type: 'nodebuffer',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 }
+    streamFiles: true
   });
 
   return {

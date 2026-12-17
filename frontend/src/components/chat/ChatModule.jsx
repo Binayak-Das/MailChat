@@ -72,7 +72,8 @@ import {
   createReport,
   getPresenceStatus,
   createMeeting,
-  shareMeetingToChats
+  shareMeetingToChats,
+  exportChat
 } from '../../services/api';
 import { getSocket, initSocket } from '../../services/socket';
 import { playWhatsAppNotificationSound } from '../../services/sound';
@@ -330,6 +331,13 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
   const aiTypingTimerRef = useRef(null);
   const [isListening, setIsListening] = useState(false);
   const speechRecognitionRef = useRef(null);
+
+  const [exportingChat, setExportingChat] = useState(false);
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState('');
+  const [activeSearchMatchIndex, setActiveSearchMatchIndex] = useState(-1);
+  const [focusedSearchMsgId, setFocusedSearchMsgId] = useState(null);
+  const messageSearchInputRef = useRef(null);
 
   const processedReceivedMsgIdsRef = useRef(new Set());
 
@@ -882,10 +890,10 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
       setActiveChat((prev) =>
         prev
           ? {
-              ...prev,
-              users: Array.isArray(prev.users) ? prev.users.map(patchUser) : prev.users,
-              groupAdmin: patchUser(prev.groupAdmin)
-            }
+            ...prev,
+            users: Array.isArray(prev.users) ? prev.users.map(patchUser) : prev.users,
+            groupAdmin: patchUser(prev.groupAdmin)
+          }
           : prev
       );
       setContacts((prev) => prev.map(patchUser));
@@ -1111,7 +1119,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
 
         setAiMessages(rebuilt);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -1290,6 +1298,109 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
     )
   );
 
+  // Exports the active chat conversation as a ZIP archive (.txt transcript + attachments folder)
+  const handleExportChat = async () => {
+    if (!activeChat?._id || !token || exportingChat || isCurrentAiChat) return;
+    setChatHeaderMenuOpen(false);
+    setExportingChat(true);
+    try {
+      const { blob, filename } = await exportChat(token, activeChat._id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      if (showToast) showToast(`Exported ${filename}`, 'success');
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Failed to export chat', 'error');
+    } finally {
+      setExportingChat(false);
+    }
+  };
+
+  const trimmedMsgSearch = messageSearchQuery.trim().toLowerCase();
+  const searchMatchedMessageIds = trimmedMsgSearch
+    ? messages
+      .filter((m) => {
+        if (m.isDeleted) return false;
+        const textMatch = (m.content || '').toLowerCase().includes(trimmedMsgSearch);
+        const attMatch = Array.isArray(m.attachments)
+          ? m.attachments.some((a) => (a.name || '').toLowerCase().includes(trimmedMsgSearch))
+          : false;
+        return textMatch || attMatch;
+      })
+      .map((m) => (m._id || m.id)?.toString())
+      .filter(Boolean)
+    : [];
+
+  const scrollToSearchMatch = useCallback((index, matchIds) => {
+    if (!matchIds || matchIds.length === 0) {
+      setActiveSearchMatchIndex(-1);
+      setFocusedSearchMsgId(null);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(index, matchIds.length - 1));
+    const targetId = matchIds[clamped];
+    setActiveSearchMatchIndex(clamped);
+    setFocusedSearchMsgId(targetId);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`msg-${targetId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    setShowMessageSearch(false);
+    setMessageSearchQuery('');
+    setActiveSearchMatchIndex(-1);
+    setFocusedSearchMsgId(null);
+  }, [activeChatId]);
+
+  useEffect(() => {
+    if (!trimmedMsgSearch) {
+      setActiveSearchMatchIndex(-1);
+      setFocusedSearchMsgId(null);
+      return;
+    }
+    if (searchMatchedMessageIds.length > 0) {
+      scrollToSearchMatch(searchMatchedMessageIds.length - 1, searchMatchedMessageIds);
+    } else {
+      setActiveSearchMatchIndex(-1);
+      setFocusedSearchMsgId(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trimmedMsgSearch]);
+
+  useEffect(() => {
+    if (showMessageSearch) {
+      setTimeout(() => messageSearchInputRef.current?.focus(), 40);
+    }
+  }, [showMessageSearch]);
+
+  const renderHighlightedText = (text) => {
+    if (!trimmedMsgSearch || !text) return text;
+    const escaped = trimmedMsgSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(${escaped})`, 'gi');
+    const parts = String(text).split(regex);
+    return parts.map((part, i) =>
+      part.toLowerCase() === trimmedMsgSearch ? (
+        <mark
+          key={i}
+          className="bg-amber-300 dark:bg-amber-500/40 text-slate-900 dark:text-white rounded px-0.5"
+        >
+          {part}
+        </mark>
+      ) : (
+        part
+      )
+    );
+  };
+
   // Sends a question to MailChat AI, reusing admin-provided solutions when out of scope
   const sendAiQuery = async (rawText) => {
     const trimmed = rawText.trim();
@@ -1336,7 +1447,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
         query: trimmed,
         botResponse: reply.text,
         botStatus: reply.status
-      }).catch(() => {});
+      }).catch(() => { });
     }
     aiTypingTimerRef.current = setTimeout(() => {
       const botMsg = {
@@ -2342,8 +2453,50 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                 </div>
               </div>
 
-              {isCurrentAiChat ? null : (
+              {isCurrentAiChat ? (
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) {
+                          setMessageSearchQuery('');
+                          setFocusedSearchMsgId(null);
+                        }
+                        return !prev;
+                      });
+                    }}
+                    className={`p-2 rounded-xl transition-colors cursor-pointer ${showMessageSearch
+                        ? 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    title="Search messages"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) {
+                          setMessageSearchQuery('');
+                          setFocusedSearchMsgId(null);
+                        }
+                        return !prev;
+                      });
+                    }}
+                    className={`p-2 rounded-xl transition-colors cursor-pointer ${showMessageSearch
+                        ? 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    title="Search messages in chat"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+
                   <button
                     type="button"
                     disabled={startingMeet || isCurrentChatBlocked}
@@ -2390,7 +2543,7 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                     <span className="hidden sm:inline">Meet</span>
                   </button>
 
-                  {activeChat.isGroupChat ? (
+                  {activeChat.isGroupChat && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2405,81 +2558,193 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                       <Info className="w-4 h-4 text-purple-600" />
                       <span className="hidden sm:inline">Group Info</span>
                     </button>
-                  ) : (
-                    <div className="relative chat-header-menu-container">
-                      <button
-                        type="button"
-                        onClick={() => setChatHeaderMenuOpen(!chatHeaderMenuOpen)}
-                        className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                      >
-                        <MoreVertical className="w-4 h-4" />
-                      </button>
+                  )}
 
-                      {chatHeaderMenuOpen && partnerUser && (
-                        <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1 animate-in fade-in zoom-in-95">
-                          {isPartnerSaved ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleRemoveContact(partnerUser._id || partnerUser.id);
-                                setChatHeaderMenuOpen(false);
-                              }}
-                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
-                            >
-                              <UserMinus className="w-4 h-4 text-slate-500" />
-                              <span>Remove from Contacts</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleAddContact(partnerUser._id || partnerUser.id);
-                                setChatHeaderMenuOpen(false);
-                              }}
-                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
-                            >
-                              <UserPlus className="w-4 h-4 text-blue-600" />
-                              <span>Add to Contacts</span>
-                            </button>
-                          )}
+                  <div className="relative chat-header-menu-container">
+                    <button
+                      type="button"
+                      onClick={() => setChatHeaderMenuOpen(!chatHeaderMenuOpen)}
+                      className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      title="More options"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
 
-                          {isCurrentChatBlocked ? (
-                            <button
-                              type="button"
-                              onClick={() => handleUnblockUser(partnerUser._id || partnerUser.id)}
-                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 flex items-center gap-2 cursor-pointer"
-                            >
-                              <UserCheck className="w-4 h-4" />
-                              <span>Unblock User</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleBlockUser(partnerUser._id || partnerUser.id)}
-                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 flex items-center gap-2 cursor-pointer"
-                            >
-                              <UserX className="w-4 h-4" />
-                              <span>Block User</span>
-                            </button>
-                          )}
-
-                          <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
+                    {chatHeaderMenuOpen && (
+                      <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1 animate-in fade-in zoom-in-95">
+                        {activeChat.isGroupChat ? (
                           <button
                             type="button"
-                            onClick={() => handleOpenReportModal(partnerUser)}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center gap-2 cursor-pointer"
+                            onClick={handleExportChat}
+                            disabled={exportingChat}
+                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer disabled:opacity-50"
                           >
-                            <AlertTriangle className="w-4 h-4 text-amber-600" />
-                            <span>Report Account</span>
+                            {exportingChat ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                            ) : (
+                              <Download className="w-4 h-4 text-blue-600" />
+                            )}
+                            <span>{exportingChat ? 'Exporting Chat...' : 'Export Chat'}</span>
                           </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        ) : partnerUser ? (
+                          <>
+                            {isPartnerSaved ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleRemoveContact(partnerUser._id || partnerUser.id);
+                                  setChatHeaderMenuOpen(false);
+                                }}
+                                className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                              >
+                                <UserMinus className="w-4 h-4 text-slate-500" />
+                                <span>Remove from Contacts</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleAddContact(partnerUser._id || partnerUser.id);
+                                  setChatHeaderMenuOpen(false);
+                                }}
+                                className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                              >
+                                <UserPlus className="w-4 h-4 text-blue-600" />
+                                <span>Add to Contacts</span>
+                              </button>
+                            )}
+
+                            {isCurrentChatBlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnblockUser(partnerUser._id || partnerUser.id)}
+                                className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 flex items-center gap-2 cursor-pointer"
+                              >
+                                <UserCheck className="w-4 h-4" />
+                                <span>Unblock User</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleBlockUser(partnerUser._id || partnerUser.id)}
+                                className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 flex items-center gap-2 cursor-pointer"
+                              >
+                                <UserX className="w-4 h-4" />
+                                <span>Block User</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={handleExportChat}
+                              disabled={exportingChat}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                              {exportingChat ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                              ) : (
+                                <Download className="w-4 h-4 text-blue-600" />
+                              )}
+                              <span>{exportingChat ? 'Exporting Chat...' : 'Export Chat'}</span>
+                            </button>
+
+                            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReportModal(partnerUser)}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center gap-2 cursor-pointer"
+                            >
+                              <AlertTriangle className="w-4 h-4 text-amber-600" />
+                              <span>Report Account</span>
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
+
+            {showMessageSearch && (
+              <div className="px-3 sm:px-5 py-2.5 bg-slate-50 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                <div className="relative flex-1 flex items-center">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                  <input
+                    ref={messageSearchInputRef}
+                    type="text"
+                    value={messageSearchQuery}
+                    onChange={(e) => setMessageSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (e.shiftKey) {
+                          if (activeSearchMatchIndex < searchMatchedMessageIds.length - 1) {
+                            scrollToSearchMatch(activeSearchMatchIndex + 1, searchMatchedMessageIds);
+                          }
+                        } else if (activeSearchMatchIndex > 0) {
+                          scrollToSearchMatch(activeSearchMatchIndex - 1, searchMatchedMessageIds);
+                        }
+                      } else if (e.key === 'Escape') {
+                        setShowMessageSearch(false);
+                        setMessageSearchQuery('');
+                        setFocusedSearchMsgId(null);
+                      }
+                    }}
+                    placeholder="Search messages in this chat..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  />
+                </div>
+
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap min-w-[60px] text-center">
+                  {trimmedMsgSearch
+                    ? searchMatchedMessageIds.length > 0
+                      ? `${activeSearchMatchIndex + 1} of ${searchMatchedMessageIds.length}`
+                      : '0 results'
+                    : ''}
+                </span>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={searchMatchedMessageIds.length === 0 || activeSearchMatchIndex <= 0}
+                    onClick={() => scrollToSearchMatch(activeSearchMatchIndex - 1, searchMatchedMessageIds)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    title="Earlier message (Up)"
+                    aria-label="Earlier message"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      searchMatchedMessageIds.length === 0 ||
+                      activeSearchMatchIndex >= searchMatchedMessageIds.length - 1
+                    }
+                    onClick={() => scrollToSearchMatch(activeSearchMatchIndex + 1, searchMatchedMessageIds)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    title="Later message (Down)"
+                    aria-label="Later message"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch(false);
+                      setMessageSearchQuery('');
+                      setFocusedSearchMsgId(null);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    title="Close search"
+                    aria-label="Close search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {isCurrentChatBlocked && (
               <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border-b border-rose-200 dark:border-rose-900/60 flex items-center justify-between text-xs text-rose-800 dark:text-rose-200 font-semibold px-4">
@@ -2564,410 +2829,410 @@ export default function ChatModule({ user, showToast, onUnreadCountChange }) {
                         id={`msg-${msgId}`}
                         className={`flex gap-2.5 relative group ${isMe ? 'flex-row-reverse' : 'flex-row'}`}
                       >
-                      {!isMe && (
-                        <UserAvatar
-                          src={m.sender?.avatar}
-                          name={senderName}
-                          fallback="U"
-                          className="w-8 h-8 rounded-xl text-white text-xs shadow-xs bg-slate-600 dark:bg-slate-700"
-                        />
-                      )}
-
-                      <div className={`max-w-[85%] sm:max-w-md md:max-w-lg relative ${isMe ? 'items-end text-right' : 'items-start text-left'}`}>
-                        {!m.isDeleted && !isCurrentAiChat && (
-                          <div
-                            className={`absolute -top-3.5 ${isMe ? 'right-0' : 'left-0'
-                              } hidden group-hover:flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md z-20 backdrop-blur-sm`}
-                          >
-                            {['👍', '❤️', '😂', '😮', '😢', '🔥'].map((emoji) => {
-                              const isSelected = singleReaction?.emoji === emoji;
-                              return (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => handleReaction(msgId, emoji)}
-                                  className={`hover:scale-125 transition-transform p-0.5 rounded-full text-xs leading-none cursor-pointer ${isSelected ? 'bg-blue-100 dark:bg-blue-900/60 scale-110' : ''
-                                    }`}
-                                  title={isSelected ? `Remove ${emoji}` : `React ${emoji}`}
-                                >
-                                  {emoji}
-                                </button>
-                              );
-                            })}
-
-                            <div className="w-px h-3 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-
-                            <button
-                              type="button"
-                              onClick={() => handleStartReply(m)}
-                              className="p-1 rounded-full text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                              title="Reply"
-                            >
-                              <Reply className="w-3.5 h-3.5" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleStartForward(m)}
-                              className="p-1 rounded-full text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                              title="Forward"
-                            >
-                              <Forward className="w-3.5 h-3.5" />
-                            </button>
-
-                            {(isMe || user?.role === 'admin') && (
-                              <div className="relative message-action-menu-container">
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveMessageActionId(activeMessageActionId === msgId ? null : msgId)}
-                                  className="p-1 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                                  title="More options"
-                                >
-                                  <MoreVertical className="w-3.5 h-3.5" />
-                                </button>
-
-                                {activeMessageActionId === msgId && (
-                                  <div className="absolute right-0 mt-1 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1">
-                                    {isMe && !m.isDeleted && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleStartEdit(m)}
-                                        className="w-full px-2.5 py-1.5 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Edit2 className="w-3.5 h-3.5" />
-                                        <span>Edit</span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteMessage(msgId)}
-                                      className="w-full px-2.5 py-1.5 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 flex items-center gap-2 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      <span>Delete</span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                        {!isMe && (
+                          <UserAvatar
+                            src={m.sender?.avatar}
+                            name={senderName}
+                            fallback="U"
+                            className="w-8 h-8 rounded-xl text-white text-xs shadow-xs bg-slate-600 dark:bg-slate-700"
+                          />
                         )}
 
-                        <div className={`flex items-center gap-2 mb-1 text-xs ${isMe ? 'justify-end' : 'justify-start'}`}>
-                          <span className="font-bold text-slate-900 dark:text-white">{senderName}</span>
-                          {m.isAdminSolution && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                              Admin Solution
-                            </span>
-                          )}
-                          <span className="text-slate-400 text-[11px]">{time}</span>
-                          {m.isEdited && !m.isDeleted && (
-                            <span className="text-[10px] text-slate-400 italic">(edited)</span>
-                          )}
-                        </div>
-
-                        {m.isForwarded && (
-                          <div className={`flex items-center gap-1 text-[11px] text-slate-400 italic mb-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
-                            <Forward className="w-3 h-3" />
-                            <span>Forwarded</span>
-                          </div>
-                        )}
-
-                        {m.replyTo && (
-                          <div
-                            onClick={() => {
-                              const targetEl = document.getElementById(`msg-${m.replyTo._id || m.replyTo.id}`);
-                              if (targetEl) {
-                                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                targetEl.classList.add('bg-blue-50/80', 'dark:bg-blue-950/40', 'rounded-xl', 'p-1', 'transition-all');
-                                setTimeout(() => {
-                                  targetEl.classList.remove('bg-blue-50/80', 'dark:bg-blue-950/40');
-                                }, 1500);
-                              }
-                            }}
-                            className={`mb-1.5 p-2 rounded-xl text-xs border-l-4 cursor-pointer transition-colors max-w-sm ${isMe
-                              ? 'bg-emerald-700/40 border-white/60 text-white text-left'
-                              : 'bg-slate-200/80 dark:bg-slate-800/80 border-blue-500 text-slate-800 dark:text-slate-200 text-left'
-                              }`}
-                          >
-                            <div className="font-bold text-[11px] flex items-center gap-1">
-                              <CornerUpLeft className="w-3 h-3 opacity-70" />
-                              <span>{m.replyTo.sender?.name || 'User'}</span>
-                            </div>
-                            <div className="truncate text-[11px] opacity-85 mt-0.5">
-                              {m.replyTo.content || (m.replyTo.attachments?.length ? '📎 Attachment' : 'Message')}
-                            </div>
-                          </div>
-                        )}
-
-                        {m.attachments && m.attachments.length > 0 && !m.isDeleted && (
-                          <div className={`space-y-2 mb-1.5 flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                            {m.attachments.map((att, aIdx) => {
-                              const isImage = att.type?.startsWith('image/');
-                              const isVideo = att.type?.startsWith('video/');
-                              if (isImage) {
-                                return (
-                                  <div
-                                    key={aIdx}
-                                    className="relative group/media rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/80 max-w-xs sm:max-w-sm bg-black/5 cursor-pointer shadow-xs"
-                                    onClick={() => setPreviewMedia(att)}
-                                  >
-                                    <img
-                                      src={att.data}
-                                      alt={att.name}
-                                      className="w-full max-h-72 object-cover hover:scale-[1.01] transition-transform duration-200"
-                                    />
-                                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover/media:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setPreviewMedia(att);
-                                        }}
-                                        className="p-2 rounded-xl bg-black/60 hover:bg-black/80 text-white cursor-pointer"
-                                      >
-                                        <Maximize2 className="w-4 h-4" />
-                                      </button>
-                                      <a
-                                        href={att.data}
-                                        download={att.name}
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="p-2 rounded-xl bg-black/60 hover:bg-black/80 text-white cursor-pointer"
-                                      >
-                                        <Download className="w-4 h-4" />
-                                      </a>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              if (isVideo) {
-                                return (
-                                  <div key={aIdx} className="rounded-2xl overflow-hidden max-w-xs sm:max-w-sm shadow-xs border border-slate-200 dark:border-slate-700">
-                                    <video src={att.data} controls className="w-full max-h-64 rounded-2xl" />
-                                  </div>
-                                );
-                              }
-
-                              if (att.type?.startsWith('audio/')) {
-                                return (
-                                  <div key={aIdx} className="rounded-2xl p-2.5 max-w-xs sm:max-w-sm shadow-xs border border-slate-200 dark:border-slate-700 bg-black/5 dark:bg-white/5">
-                                    <p className="text-xs truncate font-medium mb-1.5 opacity-90">{att.name}</p>
-                                    <audio src={att.data} controls className="w-full h-9 rounded-xl" />
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div
-                                  key={aIdx}
-                                  className={`flex items-center justify-between gap-3 p-3 rounded-2xl border max-w-xs sm:max-w-sm shadow-xs ${isMe
-                                    ? 'bg-emerald-600 dark:bg-emerald-700 text-white border-emerald-500'
-                                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-                                    }`}
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <div
-                                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
-                                        }`}
-                                    >
-                                      <FileText className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="text-xs font-bold truncate">{att.name}</div>
-                                      <div className={`text-[10px] ${isMe ? 'text-emerald-100' : 'text-slate-400'}`}>
-                                        {formatFileSize(att.size)}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <a
-                                    href={att.data}
-                                    download={att.name}
-                                    className={`p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer ${isMe ? 'hover:bg-white/20 text-white' : 'hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
-                                      }`}
-                                  >
-                                    <Download className="w-4 h-4" />
-                                  </a>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {isMe && !m.content && m.attachments?.length > 0 && !m.isDeleted && (
-                          <div className="flex items-center justify-end gap-1 mb-1 text-[11px]">
-                            {deliveryStatus === 'read' && (
-                              <CheckCheck
-                                className="w-4 h-4 shrink-0"
-                                strokeWidth={2.5}
-                                style={{ color: '#00e5ff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                title="Read"
-                              />
-                            )}
-                            {deliveryStatus === 'delivered' && (
-                              <CheckCheck
-                                className="w-4 h-4 shrink-0"
-                                strokeWidth={2.5}
-                                style={{ color: '#ffffff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                title="Delivered"
-                              />
-                            )}
-                            {deliveryStatus === 'sent' && (
-                              <Check
-                                className="w-4 h-4 shrink-0"
-                                strokeWidth={2.5}
-                                style={{ color: 'rgba(255, 255, 255, 0.85)', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                title="Sent"
-                              />
-                            )}
-                          </div>
-                        )}
-
-                        {m.isDeleted ? (
-                          <div className="px-4 py-2.5 rounded-2xl text-xs italic text-slate-400 bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 flex items-center gap-2">
-                            <Trash2 className="w-3.5 h-3.5 opacity-50" />
-                            <span>This message was deleted</span>
-                          </div>
-                        ) : (
-                          m.content && (
+                        <div className={`max-w-[85%] sm:max-w-md md:max-w-lg relative ${isMe ? 'items-end text-right' : 'items-start text-left'}`}>
+                          {!m.isDeleted && !isCurrentAiChat && (
                             <div
-                              className={`px-4 py-2.5 rounded-2xl text-sm sm:text-base leading-relaxed break-words whitespace-pre-wrap relative ${isMe
-                                ? 'bg-emerald-600 dark:bg-emerald-700 text-white rounded-tr-xs shadow-xs'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700/80 rounded-tl-xs'
-                                }`}
+                              className={`absolute -top-3.5 ${isMe ? 'right-0' : 'left-0'
+                                } hidden group-hover:flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md z-20 backdrop-blur-sm`}
                             >
-                              {(() => {
-                                const rawContent = (m.content || '').trim();
-                                const invite = m.meetingInvite?.meetingCode
-                                  ? m.meetingInvite
-                                  : (() => {
-                                    const match = rawContent.match(/\/meet\/([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)/i);
-                                    if (!match) return null;
-                                    return {
-                                      meetingCode: match[1].toLowerCase(),
-                                      title: 'MailChat Video Meet',
-                                      hostName: m.sender?.name || 'Participant',
-                                      meetingUrl: `${window.location.origin}/meet/${match[1].toLowerCase()}`
-                                    };
-                                  })();
-
-                                const isAutoInviteText = Boolean(
-                                  invite &&
-                                  (/^(?:📹\s*)?Join MailChat Meet:/i.test(rawContent) ||
-                                    /^https?:\/\/\S+\/meet\/[a-z0-9-]+$/i.test(rawContent))
-                                );
-
-                                const joinUrl = invite ? `/meet/${invite.meetingCode}` : '';
-                                const fullUrl = invite ? `${window.location.origin}${joinUrl}` : '';
-
+                              {['👍', '❤️', '😂', '😮', '😢', '🔥'].map((emoji) => {
+                                const isSelected = singleReaction?.emoji === emoji;
                                 return (
-                                  <>
-                                    {!isAutoInviteText && <div>{m.content}</div>}
-
-                                    {invite && (
-                                      <div
-                                        className={`${!isAutoInviteText ? 'mt-2.5' : ''} p-3 rounded-xl border min-w-[230px] sm:min-w-[260px] ${isMe
-                                          ? 'bg-emerald-700/60 border-emerald-400/40 text-white'
-                                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white shadow-xs'
-                                          }`}
-                                      >
-                                        <div className="flex items-center gap-2.5 mb-2.5">
-                                          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                                            <Video className="w-4.5 h-4.5" />
-                                          </div>
-                                          <div className="min-w-0 flex-1">
-                                            <div className="text-xs sm:text-sm font-extrabold truncate leading-tight">
-                                              {invite.title || 'MailChat Meet'}
-                                            </div>
-                                            <div
-                                              className={`text-[11px] font-mono mt-0.5 ${isMe ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
-                                                }`}
-                                            >
-                                              Code: {invite.meetingCode}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                          <button
-                                            type="button"
-                                            onClick={() => navigate(joinUrl)}
-                                            className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                          >
-                                            <ExternalLink className="w-3.5 h-3.5" />
-                                            <span>Join Meet</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              navigator.clipboard?.writeText(fullUrl);
-                                              if (showToast) showToast('Meet link copied!', 'success');
-                                            }}
-                                            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${isMe
-                                              ? 'border-emerald-400/40 hover:bg-emerald-600 text-white'
-                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                              }`}
-                                            title="Copy Meet link"
-                                          >
-                                            <Copy className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </>
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() => handleReaction(msgId, emoji)}
+                                    className={`hover:scale-125 transition-transform p-0.5 rounded-full text-xs leading-none cursor-pointer ${isSelected ? 'bg-blue-100 dark:bg-blue-900/60 scale-110' : ''
+                                      }`}
+                                    title={isSelected ? `Remove ${emoji}` : `React ${emoji}`}
+                                  >
+                                    {emoji}
+                                  </button>
                                 );
-                              })()}
+                              })}
 
-                              {isMe && (
-                                <div className="flex items-center justify-end gap-1 mt-1 text-[11px]">
-                                  {deliveryStatus === 'read' && (
-                                    <CheckCheck
-                                      className="w-4 h-4 shrink-0"
-                                      strokeWidth={2.5}
-                                      style={{ color: '#00e5ff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                      title="Read"
-                                    />
-                                  )}
-                                  {deliveryStatus === 'delivered' && (
-                                    <CheckCheck
-                                      className="w-4 h-4 shrink-0"
-                                      strokeWidth={2.5}
-                                      style={{ color: '#ffffff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                      title="Delivered"
-                                    />
-                                  )}
-                                  {deliveryStatus === 'sent' && (
-                                    <Check
-                                      className="w-4 h-4 shrink-0"
-                                      strokeWidth={2.5}
-                                      style={{ color: 'rgba(255, 255, 255, 0.85)', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-                                      title="Sent"
-                                    />
+                              <div className="w-px h-3 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+
+                              <button
+                                type="button"
+                                onClick={() => handleStartReply(m)}
+                                className="p-1 rounded-full text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Reply"
+                              >
+                                <Reply className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleStartForward(m)}
+                                className="p-1 rounded-full text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Forward"
+                              >
+                                <Forward className="w-3.5 h-3.5" />
+                              </button>
+
+                              {(isMe || user?.role === 'admin') && (
+                                <div className="relative message-action-menu-container">
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveMessageActionId(activeMessageActionId === msgId ? null : msgId)}
+                                    className="p-1 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title="More options"
+                                  >
+                                    <MoreVertical className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {activeMessageActionId === msgId && (
+                                    <div className="absolute right-0 mt-1 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-50 p-1">
+                                      {isMe && !m.isDeleted && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleStartEdit(m)}
+                                          className="w-full px-2.5 py-1.5 text-left text-xs font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Edit2 className="w-3.5 h-3.5" />
+                                          <span>Edit</span>
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteMessage(msgId)}
+                                        className="w-full px-2.5 py-1.5 text-left text-xs font-semibold rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>Delete</span>
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               )}
                             </div>
-                          )
-                        )}
+                          )}
 
-                        {singleReaction?.emoji && !m.isDeleted && (
-                          <div className={`flex mt-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
-                            <button
-                              type="button"
-                              onClick={() => handleReaction(msgId, singleReaction.emoji)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border shadow-xs transition-all cursor-pointer ${isMyReaction
-                                ? 'bg-blue-50 dark:bg-blue-950/70 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
-                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                                }`}
-                              title={isMyReaction ? 'Click to remove reaction' : `Reacted with ${singleReaction.emoji}`}
-                            >
-                              <span className="text-sm leading-none">{singleReaction.emoji}</span>
-                              <span className="text-[11px] font-bold">1</span>
-                            </button>
+                          <div className={`flex items-center gap-2 mb-1 text-xs ${isMe ? 'justify-end' : 'justify-start'}`}>
+                            <span className="font-bold text-slate-900 dark:text-white">{senderName}</span>
+                            {m.isAdminSolution && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                                Admin Solution
+                              </span>
+                            )}
+                            <span className="text-slate-400 text-[11px]">{time}</span>
+                            {m.isEdited && !m.isDeleted && (
+                              <span className="text-[10px] text-slate-400 italic">(edited)</span>
+                            )}
                           </div>
-                        )}
+
+                          {m.isForwarded && (
+                            <div className={`flex items-center gap-1 text-[11px] text-slate-400 italic mb-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                              <Forward className="w-3 h-3" />
+                              <span>Forwarded</span>
+                            </div>
+                          )}
+
+                          {m.replyTo && (
+                            <div
+                              onClick={() => {
+                                const targetEl = document.getElementById(`msg-${m.replyTo._id || m.replyTo.id}`);
+                                if (targetEl) {
+                                  targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                  targetEl.classList.add('bg-blue-50/80', 'dark:bg-blue-950/40', 'rounded-xl', 'p-1', 'transition-all');
+                                  setTimeout(() => {
+                                    targetEl.classList.remove('bg-blue-50/80', 'dark:bg-blue-950/40');
+                                  }, 1500);
+                                }
+                              }}
+                              className={`mb-1.5 p-2 rounded-xl text-xs border-l-4 cursor-pointer transition-colors max-w-sm ${isMe
+                                ? 'bg-emerald-700/40 border-white/60 text-white text-left'
+                                : 'bg-slate-200/80 dark:bg-slate-800/80 border-blue-500 text-slate-800 dark:text-slate-200 text-left'
+                                }`}
+                            >
+                              <div className="font-bold text-[11px] flex items-center gap-1">
+                                <CornerUpLeft className="w-3 h-3 opacity-70" />
+                                <span>{m.replyTo.sender?.name || 'User'}</span>
+                              </div>
+                              <div className="truncate text-[11px] opacity-85 mt-0.5">
+                                {m.replyTo.content || (m.replyTo.attachments?.length ? '📎 Attachment' : 'Message')}
+                              </div>
+                            </div>
+                          )}
+
+                          {m.attachments && m.attachments.length > 0 && !m.isDeleted && (
+                            <div className={`space-y-2 mb-1.5 flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                              {m.attachments.map((att, aIdx) => {
+                                const isImage = att.type?.startsWith('image/');
+                                const isVideo = att.type?.startsWith('video/');
+                                if (isImage) {
+                                  return (
+                                    <div
+                                      key={aIdx}
+                                      className="relative group/media rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/80 max-w-xs sm:max-w-sm bg-black/5 cursor-pointer shadow-xs"
+                                      onClick={() => setPreviewMedia(att)}
+                                    >
+                                      <img
+                                        src={att.data}
+                                        alt={att.name}
+                                        className="w-full max-h-72 object-cover hover:scale-[1.01] transition-transform duration-200"
+                                      />
+                                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover/media:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setPreviewMedia(att);
+                                          }}
+                                          className="p-2 rounded-xl bg-black/60 hover:bg-black/80 text-white cursor-pointer"
+                                        >
+                                          <Maximize2 className="w-4 h-4" />
+                                        </button>
+                                        <a
+                                          href={att.data}
+                                          download={att.name}
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="p-2 rounded-xl bg-black/60 hover:bg-black/80 text-white cursor-pointer"
+                                        >
+                                          <Download className="w-4 h-4" />
+                                        </a>
+                                      </div>
+                                    </div>
+                                  );
+                                }
+
+                                if (isVideo) {
+                                  return (
+                                    <div key={aIdx} className="rounded-2xl overflow-hidden max-w-xs sm:max-w-sm shadow-xs border border-slate-200 dark:border-slate-700">
+                                      <video src={att.data} controls className="w-full max-h-64 rounded-2xl" />
+                                    </div>
+                                  );
+                                }
+
+                                if (att.type?.startsWith('audio/')) {
+                                  return (
+                                    <div key={aIdx} className="rounded-2xl p-2.5 max-w-xs sm:max-w-sm shadow-xs border border-slate-200 dark:border-slate-700 bg-black/5 dark:bg-white/5">
+                                      <p className="text-xs truncate font-medium mb-1.5 opacity-90">{att.name}</p>
+                                      <audio src={att.data} controls className="w-full h-9 rounded-xl" />
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div
+                                    key={aIdx}
+                                    className={`flex items-center justify-between gap-3 p-3 rounded-2xl border max-w-xs sm:max-w-sm shadow-xs ${isMe
+                                      ? 'bg-emerald-600 dark:bg-emerald-700 text-white border-emerald-500'
+                                      : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+                                      }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div
+                                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400'
+                                          }`}
+                                      >
+                                        <FileText className="w-5 h-5" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold truncate">{att.name}</div>
+                                        <div className={`text-[10px] ${isMe ? 'text-emerald-100' : 'text-slate-400'}`}>
+                                          {formatFileSize(att.size)}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <a
+                                      href={att.data}
+                                      download={att.name}
+                                      className={`p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer ${isMe ? 'hover:bg-white/20 text-white' : 'hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                        }`}
+                                    >
+                                      <Download className="w-4 h-4" />
+                                    </a>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {isMe && !m.content && m.attachments?.length > 0 && !m.isDeleted && (
+                            <div className="flex items-center justify-end gap-1 mb-1 text-[11px]">
+                              {deliveryStatus === 'read' && (
+                                <CheckCheck
+                                  className="w-4 h-4 shrink-0"
+                                  strokeWidth={2.5}
+                                  style={{ color: '#00e5ff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                  title="Read"
+                                />
+                              )}
+                              {deliveryStatus === 'delivered' && (
+                                <CheckCheck
+                                  className="w-4 h-4 shrink-0"
+                                  strokeWidth={2.5}
+                                  style={{ color: '#ffffff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                  title="Delivered"
+                                />
+                              )}
+                              {deliveryStatus === 'sent' && (
+                                <Check
+                                  className="w-4 h-4 shrink-0"
+                                  strokeWidth={2.5}
+                                  style={{ color: 'rgba(255, 255, 255, 0.85)', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                  title="Sent"
+                                />
+                              )}
+                            </div>
+                          )}
+
+                          {m.isDeleted ? (
+                            <div className="px-4 py-2.5 rounded-2xl text-xs italic text-slate-400 bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 flex items-center gap-2">
+                              <Trash2 className="w-3.5 h-3.5 opacity-50" />
+                              <span>This message was deleted</span>
+                            </div>
+                          ) : (
+                            m.content && (
+                              <div
+                                className={`px-4 py-2.5 rounded-2xl text-sm sm:text-base leading-relaxed break-words whitespace-pre-wrap relative ${isMe
+                                  ? 'bg-emerald-600 dark:bg-emerald-700 text-white rounded-tr-xs shadow-xs'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700/80 rounded-tl-xs'
+                                  }`}
+                              >
+                                {(() => {
+                                  const rawContent = (m.content || '').trim();
+                                  const invite = m.meetingInvite?.meetingCode
+                                    ? m.meetingInvite
+                                    : (() => {
+                                      const match = rawContent.match(/\/meet\/([a-z0-9]+-[a-z0-9]+-[a-z0-9]+)/i);
+                                      if (!match) return null;
+                                      return {
+                                        meetingCode: match[1].toLowerCase(),
+                                        title: 'MailChat Video Meet',
+                                        hostName: m.sender?.name || 'Participant',
+                                        meetingUrl: `${window.location.origin}/meet/${match[1].toLowerCase()}`
+                                      };
+                                    })();
+
+                                  const isAutoInviteText = Boolean(
+                                    invite &&
+                                    (/^(?:📹\s*)?Join MailChat Meet:/i.test(rawContent) ||
+                                      /^https?:\/\/\S+\/meet\/[a-z0-9-]+$/i.test(rawContent))
+                                  );
+
+                                  const joinUrl = invite ? `/meet/${invite.meetingCode}` : '';
+                                  const fullUrl = invite ? `${window.location.origin}${joinUrl}` : '';
+
+                                  return (
+                                    <>
+                                      {!isAutoInviteText && <div>{renderHighlightedText(m.content)}</div>}
+
+                                      {invite && (
+                                        <div
+                                          className={`${!isAutoInviteText ? 'mt-2.5' : ''} p-3 rounded-xl border min-w-[230px] sm:min-w-[260px] ${isMe
+                                            ? 'bg-emerald-700/60 border-emerald-400/40 text-white'
+                                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white shadow-xs'
+                                            }`}
+                                        >
+                                          <div className="flex items-center gap-2.5 mb-2.5">
+                                            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                              <Video className="w-4.5 h-4.5" />
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                              <div className="text-xs sm:text-sm font-extrabold truncate leading-tight">
+                                                {invite.title || 'MailChat Meet'}
+                                              </div>
+                                              <div
+                                                className={`text-[11px] font-mono mt-0.5 ${isMe ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
+                                                  }`}
+                                              >
+                                                Code: {invite.meetingCode}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <div className="flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={() => navigate(joinUrl)}
+                                              className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                            >
+                                              <ExternalLink className="w-3.5 h-3.5" />
+                                              <span>Join Meet</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                navigator.clipboard?.writeText(fullUrl);
+                                                if (showToast) showToast('Meet link copied!', 'success');
+                                              }}
+                                              className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${isMe
+                                                ? 'border-emerald-400/40 hover:bg-emerald-600 text-white'
+                                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                                }`}
+                                              title="Copy Meet link"
+                                            >
+                                              <Copy className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </>
+                                  );
+                                })()}
+
+                                {isMe && (
+                                  <div className="flex items-center justify-end gap-1 mt-1 text-[11px]">
+                                    {deliveryStatus === 'read' && (
+                                      <CheckCheck
+                                        className="w-4 h-4 shrink-0"
+                                        strokeWidth={2.5}
+                                        style={{ color: '#00e5ff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                        title="Read"
+                                      />
+                                    )}
+                                    {deliveryStatus === 'delivered' && (
+                                      <CheckCheck
+                                        className="w-4 h-4 shrink-0"
+                                        strokeWidth={2.5}
+                                        style={{ color: '#ffffff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                        title="Delivered"
+                                      />
+                                    )}
+                                    {deliveryStatus === 'sent' && (
+                                      <Check
+                                        className="w-4 h-4 shrink-0"
+                                        strokeWidth={2.5}
+                                        style={{ color: 'rgba(255, 255, 255, 0.85)', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+                                        title="Sent"
+                                      />
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          )}
+
+                          {singleReaction?.emoji && !m.isDeleted && (
+                            <div className={`flex mt-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                              <button
+                                type="button"
+                                onClick={() => handleReaction(msgId, singleReaction.emoji)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border shadow-xs transition-all cursor-pointer ${isMyReaction
+                                  ? 'bg-blue-50 dark:bg-blue-950/70 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
+                                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                  }`}
+                                title={isMyReaction ? 'Click to remove reaction' : `Reacted with ${singleReaction.emoji}`}
+                              >
+                                <span className="text-sm leading-none">{singleReaction.emoji}</span>
+                                <span className="text-[11px] font-bold">1</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
                     </Fragment>
                   );
                 })

@@ -6,7 +6,8 @@ import {
   createGroupChat,
   renameGroup,
   addToGroup,
-  removeFromGroup
+  removeFromGroup,
+  exportChat
 } from '../controllers/chatController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
@@ -23,5 +24,6 @@ router.post('/group', createGroupChat);
 router.put('/group/rename', renameGroup);
 router.put('/group/add', addToGroup);
 router.put('/group/remove', removeFromGroup);
+router.get('/:chatId/export', exportChat);
 
 export default router;
