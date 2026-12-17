@@ -75,6 +75,19 @@ import {
   getPushPermission,
 } from "../services/pushNotification";
 
+// Format date as dd/mm/yyyy in Indian Standard Time
+const formatDateDDMMYYYY = (dateVal) => {
+  if (!dateVal) return "";
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+};
+
 // Admin dashboard for managing users, reports, platform activity, mail, chats, and settings
 export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
   const { module } = useParams();
@@ -1429,8 +1442,8 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
 
                               <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
                                 {u.createdAt
-                                  ? new Date(u.createdAt).toLocaleDateString()
-                                  : "â€”"}
+                                  ? formatDateDDMMYYYY(u.createdAt) || "—"
+                                  : "—"}
                               </td>
 
                               <td className="py-3 px-4 text-right">
@@ -2083,7 +2096,7 @@ export default function AdminDashboard({ user = {}, onLogout, onUserUpdate }) {
                                 </span>
                                 <span className="text-slate-400 text-[11px]">
                                   {u.createdAt
-                                    ? new Date(u.createdAt).toLocaleDateString()
+                                    ? formatDateDDMMYYYY(u.createdAt)
                                     : ""}
                                 </span>
                               </div>

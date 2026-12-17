@@ -14,98 +14,112 @@ import {
   formatUser
 } from '../utils/userStore.js';
 
+const IST_TIMEZONE = 'Asia/Kolkata';
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+// Shift a Date by +05:30 so UTC getters/setters operate on IST wall-clock components
+const toISTShifted = (dateVal = new Date()) => new Date(new Date(dateVal).getTime() + IST_OFFSET_MS);
+const fromISTShifted = (shiftedDate) => new Date(shiftedDate.getTime() - IST_OFFSET_MS);
+
 const buildAnalyticsBuckets = (period) => {
-  const now = new Date();
+  const nowIST = toISTShifted();
   const buckets = [];
 
   if (period === 'daily') {
-    const start = new Date(now);
-    start.setMinutes(0, 0, 0);
-    start.setHours(start.getHours() - 23);
+    const startIST = new Date(nowIST);
+    startIST.setUTCMinutes(0, 0, 0);
+    startIST.setUTCHours(startIST.getUTCHours() - 23);
 
     for (let i = 0; i < 24; i++) {
-      const bStart = new Date(start.getTime() + i * 3600 * 1000);
+      const bStartIST = new Date(startIST.getTime() + i * 3600 * 1000);
+      const bStart = fromISTShifted(bStartIST);
       const bEnd = new Date(bStart.getTime() + 3600 * 1000);
-      const hh = String(bStart.getHours()).padStart(2, '0');
+      const hh = String(bStartIST.getUTCHours()).padStart(2, '0');
       buckets.push({
         start: bStart,
         end: bEnd,
         label: `${hh}:00`,
-        fullLabel: bStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        fullLabel: bStart.toLocaleTimeString('en-IN', { timeZone: IST_TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: true }),
         messages: 0,
         emails: 0,
         meetings: 0,
         newUsers: 0
       });
     }
-    return { startDate: start, buckets };
+    return { startDate: fromISTShifted(startIST), buckets };
   }
 
   if (period === 'weekly') {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - 6);
+    const startIST = new Date(nowIST);
+    startIST.setUTCHours(0, 0, 0, 0);
+    startIST.setUTCDate(startIST.getUTCDate() - 6);
 
     for (let i = 0; i < 7; i++) {
-      const bStart = new Date(start);
-      bStart.setDate(start.getDate() + i);
-      const bEnd = new Date(bStart);
-      bEnd.setDate(bStart.getDate() + 1);
+      const bStartIST = new Date(startIST);
+      bStartIST.setUTCDate(startIST.getUTCDate() + i);
+      const bEndIST = new Date(bStartIST);
+      bEndIST.setUTCDate(bStartIST.getUTCDate() + 1);
+      const bStart = fromISTShifted(bStartIST);
+      const bEnd = fromISTShifted(bEndIST);
       buckets.push({
         start: bStart,
         end: bEnd,
-        label: bStart.toLocaleDateString([], { weekday: 'short' }),
-        fullLabel: bStart.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+        label: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, weekday: 'short' }),
+        fullLabel: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric' }),
         messages: 0,
         emails: 0,
         meetings: 0,
         newUsers: 0
       });
     }
-    return { startDate: start, buckets };
+    return { startDate: fromISTShifted(startIST), buckets };
   }
 
   if (period === 'monthly') {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - 29);
+    const startIST = new Date(nowIST);
+    startIST.setUTCHours(0, 0, 0, 0);
+    startIST.setUTCDate(startIST.getUTCDate() - 29);
 
     for (let i = 0; i < 30; i++) {
-      const bStart = new Date(start);
-      bStart.setDate(start.getDate() + i);
-      const bEnd = new Date(bStart);
-      bEnd.setDate(bStart.getDate() + 1);
+      const bStartIST = new Date(startIST);
+      bStartIST.setUTCDate(startIST.getUTCDate() + i);
+      const bEndIST = new Date(bStartIST);
+      bEndIST.setUTCDate(bStartIST.getUTCDate() + 1);
+      const bStart = fromISTShifted(bStartIST);
+      const bEnd = fromISTShifted(bEndIST);
       buckets.push({
         start: bStart,
         end: bEnd,
-        label: bStart.toLocaleDateString([], { month: 'short', day: 'numeric' }),
-        fullLabel: bStart.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+        label: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, month: 'short', day: 'numeric' }),
+        fullLabel: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, month: 'short', day: 'numeric', year: 'numeric' }),
         messages: 0,
         emails: 0,
         meetings: 0,
         newUsers: 0
       });
     }
-    return { startDate: start, buckets };
+    return { startDate: fromISTShifted(startIST), buckets };
   }
 
   // yearly: 12 monthly buckets
-  const start = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
+  const startIST = new Date(Date.UTC(nowIST.getUTCFullYear(), nowIST.getUTCMonth() - 11, 1, 0, 0, 0, 0));
   for (let i = 0; i < 12; i++) {
-    const bStart = new Date(start.getFullYear(), start.getMonth() + i, 1, 0, 0, 0, 0);
-    const bEnd = new Date(start.getFullYear(), start.getMonth() + i + 1, 1, 0, 0, 0, 0);
+    const bStartIST = new Date(Date.UTC(startIST.getUTCFullYear(), startIST.getUTCMonth() + i, 1, 0, 0, 0, 0));
+    const bEndIST = new Date(Date.UTC(startIST.getUTCFullYear(), startIST.getUTCMonth() + i + 1, 1, 0, 0, 0, 0));
+    const bStart = fromISTShifted(bStartIST);
+    const bEnd = fromISTShifted(bEndIST);
     buckets.push({
       start: bStart,
       end: bEnd,
-      label: bStart.toLocaleDateString([], { month: 'short' }),
-      fullLabel: bStart.toLocaleDateString([], { month: 'long', year: 'numeric' }),
+      label: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, month: 'short' }),
+      fullLabel: bStart.toLocaleDateString('en-IN', { timeZone: IST_TIMEZONE, month: 'long', year: 'numeric' }),
       messages: 0,
       emails: 0,
       meetings: 0,
       newUsers: 0
     });
   }
-  return { startDate: start, buckets };
+  return { startDate: fromISTShifted(startIST), buckets };
 };
 
 const incrementBucket = (buckets, dateVal, field) => {
@@ -139,8 +153,9 @@ export const getPlatformActivity = async (req, res) => {
     const adminUsers = allUsers.filter((u) => u.role === 'admin').length;
     const bannedUsers = allUsers.filter((u) => u.status === 'banned').length;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const todayIST = toISTShifted();
+    todayIST.setUTCHours(0, 0, 0, 0);
+    const today = fromISTShifted(todayIST);
 
     const [
       totalEmails,
@@ -220,7 +235,7 @@ export const getPlatformActivity = async (req, res) => {
     for (const m of periodMessages) {
       incrementBucket(buckets, m.createdAt, 'messages');
       if (m.createdAt) {
-        hourlyCounts[new Date(m.createdAt).getHours()] += 1;
+        hourlyCounts[toISTShifted(m.createdAt).getUTCHours()] += 1;
       }
       if (m.chat) {
         const cid = m.chat.toString();
@@ -253,7 +268,7 @@ export const getPlatformActivity = async (req, res) => {
     for (const e of periodEmails) {
       incrementBucket(buckets, e.createdAt, 'emails');
       if (e.createdAt) {
-        hourlyCounts[new Date(e.createdAt).getHours()] += 1;
+        hourlyCounts[toISTShifted(e.createdAt).getUTCHours()] += 1;
       }
       if (e.sender) {
         const sid = e.sender.toString();
